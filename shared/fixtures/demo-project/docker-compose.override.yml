@@ -1,0 +1,10 @@
+services:
+  api:
+    environment:
+      LOG_LEVEL: debug
+    ports:
+      - "8443:8443"
+  worker:
+    command: ["python", "worker.py", "--concurrency", "4"]
+    environment:
+      FEATURE_FLAG: ${FEATURE_FLAG}

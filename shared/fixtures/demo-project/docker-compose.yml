@@ -1,0 +1,22 @@
+name: demo
+services:
+  api:
+    image: "${REGISTRY:-registry.local}/demo-api:${API_TAG:-latest}"
+    env_file:
+      - ./api/.env
+    environment:
+      APP_PORT: "8080"
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_HOST: db
+    ports:
+      - "8080:8080"
+    depends_on:
+      - db
+
+  worker:
+    image: demo-worker:2.0.1
+    env_file: ./worker/.env
+    environment:
+      - APP_PORT=9090
+      - QUEUE_NAME
+    command: ["python", "worker.py"]

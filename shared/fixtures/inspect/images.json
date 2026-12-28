@@ -1,0 +1,9 @@
+[
+  {
+    "Id": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "RepoTags": ["registry.internal:5000/demo-api:1.4.2"],
+    "RepoDigests": ["registry.internal:5000/demo-api@sha256:aaaa000000000000000000000000000000000000000000000000000000000000"],
+    "Os": "linux", "Architecture": "amd64", "Size": 183500000, "Created": "2026-10-01T00:00:00Z",
+    "Config": {"User": "1001", "Cmd": ["gunicorn", "app:app"], "ExposedPorts": {"8080/tcp": {}}, "Volumes": null, "Labels": {"org.opencontainers.image.version": "1.4.2"}}
+  }
+]

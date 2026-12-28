@@ -1,0 +1,74 @@
+# Platform deployment from source (development / connected hosts). For air-gapped servers use
+# the air-gap kit in deployment/airgap; nothing is pulled from public registries at runtime.
+name: container-migration-platform
+
+services:
+  postgres:
+    image: ${CMP_POSTGRES_IMAGE:-postgres:16-alpine}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: cmp
+      POSTGRES_USER: cmp
+      POSTGRES_PASSWORD: ${CMP_POSTGRES_PASSWORD:?set CMP_POSTGRES_PASSWORD in deployment/.env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cmp -d cmp"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    image: ${CMP_BACKEND_IMAGE:-cmp-backend:0.1.0}
+    build:
+      context: ../backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment: &backend-env
+      CMP_ENVIRONMENT: production
+      CMP_DATABASE_URL: postgresql+psycopg://cmp:${CMP_POSTGRES_PASSWORD}@postgres:5432/cmp
+      CMP_MASTER_KEY: ${CMP_MASTER_KEY:?set CMP_MASTER_KEY in deployment/.env}
+      CMP_ARTIFACT_DIR: /data/artifacts
+      CMP_BOOTSTRAP_ADMIN_USERNAME: ${CMP_BOOTSTRAP_ADMIN_USERNAME:-}
+      CMP_BOOTSTRAP_ADMIN_PASSWORD: ${CMP_BOOTSTRAP_ADMIN_PASSWORD:-}
+      # Jobs are queued in PostgreSQL and executed by the `worker` service (no broker needed).
+      CMP_JOB_EXECUTION: worker
+      CMP_JOB_CONCURRENCY: ${CMP_JOB_CONCURRENCY:-2}
+    volumes:
+      - artifact-data:/data/artifacts
+    ports:
+      - "${CMP_API_BIND:-127.0.0.1:8000}:8000"
+
+  # Background job worker: same image, claims jobs from the PostgreSQL job journal.
+  # Scale with `docker compose up -d --scale worker=N`; claiming is atomic.
+  worker:
+    image: ${CMP_BACKEND_IMAGE:-cmp-backend:0.1.0}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      backend:
+        condition: service_started  # the backend container applies migrations
+    environment:
+      <<: *backend-env
+      CMP_RUN_MIGRATIONS: "false"
+    command: ["python", "-m", "app.jobs.worker"]
+    stop_grace_period: 75s  # worker waits up to 60s for running jobs
+    volumes:
+      - artifact-data:/data/artifacts
+
+  frontend:
+    image: ${CMP_FRONTEND_IMAGE:-cmp-frontend:0.1.0}
+    build:
+      context: ../frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "${CMP_UI_BIND:-127.0.0.1:8080}:8080"
+
+volumes:
+  postgres-data:
+  artifact-data:

@@ -1,0 +1,38 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.tmp/
+
+# Node
+node_modules/
+
+# Build output and bundles
+dist/
+/airgap/
+.bundle-tmp/
+.build/
+
+# Local data and secrets
+data/
+*.db
+.env
+deployment/.env
+# The demo fixture's .env files hold fake values only (used by tests and the smoke test).
+!shared/fixtures/demo-project/**/.env
+!shared/fixtures/demo-project/.env
+
+# Not part of the repository
+test-yaml-files/
+project_specification_updated.md
+docs/IMPLEMENTATION_PLAN.md
+deployment/bundle/
+deployment/build-bundle.sh
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,10 @@
+services:
+  db:
+    image: postgres:15.4
+    env_file:
+      - ./database/.env
+    volumes:
+      - db-data:/var/lib/postgresql/data
+
+volumes:
+  db-data: {}

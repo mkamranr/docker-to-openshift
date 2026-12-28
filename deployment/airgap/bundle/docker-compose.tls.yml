@@ -1,0 +1,10 @@
+# HTTPS for the web UI. Used automatically when certs/tls.crt and certs/tls.key exist.
+# install.sh writes nginx-tls.conf from nginx-tls.conf.template; plain HTTP then only redirects to HTTPS.
+services:
+  frontend:
+    ports:
+      - "${CMP_UI_TLS_BIND:-0.0.0.0:8443}:8443"
+    volumes:
+      - ./nginx-tls.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./certs/tls.crt:/etc/nginx/certs/tls.crt:ro
+      - ./certs/tls.key:/etc/nginx/certs/tls.key:ro

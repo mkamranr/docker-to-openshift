@@ -1,0 +1,43 @@
+[
+  {
+    "Id": "a1b2c3d4e5f60718293a4b5c6d7e8f901234567890abcdef1234567890abcdef",
+    "Created": "2026-11-02T08:15:30.123Z",
+    "Name": "/demo-api-1",
+    "Image": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "State": {"Status": "running", "StartedAt": "2026-11-02T08:15:31.000Z"},
+    "Config": {
+      "Image": "registry.internal:5000/demo-api:1.4.2",
+      "User": "1001",
+      "WorkingDir": "/app",
+      "Cmd": ["gunicorn", "app:app"],
+      "Entrypoint": null,
+      "Env": ["APP_PORT=8080", "DATABASE_HOST=db", "API_SECRET_KEY=runtime-fixture-secret", "DATABASE_URL=postgres://api:pw@db:5432/api", "PATH=/usr/bin"],
+      "ExposedPorts": {"8080/tcp": {}},
+      "Labels": {
+        "com.docker.compose.project": "demo",
+        "com.docker.compose.service": "api",
+        "com.docker.compose.project.working_dir": "/srv/demo",
+        "com.docker.compose.project.config_files": "/srv/demo/docker-compose.yml,docker-compose.database.yml, /srv/demo/docker-compose.override.yml"
+      },
+      "Healthcheck": {"Test": ["CMD", "curl", "-f", "http://localhost:8080/health"], "Interval": 30000000000, "Retries": 3}
+    },
+    "HostConfig": {
+      "PortBindings": {"8080/tcp": [{"HostIp": "", "HostPort": "8080"}]},
+      "RestartPolicy": {"Name": "unless-stopped"},
+      "Privileged": false,
+      "NetworkMode": "demo_default",
+      "Memory": 536870912
+    },
+    "Mounts": [{"Type": "bind", "Source": "/srv/demo/conf", "Destination": "/app/conf", "RW": false}],
+    "NetworkSettings": {"Networks": {"demo_default": {"Aliases": ["demo-api-1", "api"]}}}
+  },
+  {
+    "Id": "ffeeddccbbaa00998877665544332211ffeeddccbbaa00998877665544332211",
+    "Name": "/standalone-cache",
+    "Image": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+    "State": {"Status": "exited"},
+    "Config": {"Image": "redis:7", "Env": [], "Labels": {}},
+    "HostConfig": {"Privileged": true, "CapAdd": ["NET_ADMIN"]},
+    "Mounts": [{"Type": "volume", "Name": "cache-data", "Destination": "/data", "RW": true}]
+  }
+]
