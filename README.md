@@ -108,8 +108,8 @@ Edit `deployment/.env`:
 CMP_POSTGRES_PASSWORD=<a strong password>
 CMP_MASTER_KEY=<output of: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())">
 CMP_BOOTSTRAP_ADMIN_PASSWORD=<initial admin password>
-CMP_BACKEND_IMAGE=ghcr.io/mkamranr/docker-to-openshift-backend:1.0.0
-CMP_FRONTEND_IMAGE=ghcr.io/mkamranr/docker-to-openshift-frontend:1.0.0
+CMP_BACKEND_IMAGE=ghcr.io/mkamranr/docker-to-openshift-backend:1.1.0
+CMP_FRONTEND_IMAGE=ghcr.io/mkamranr/docker-to-openshift-frontend:1.1.0
 ```
 
 Then start it:
@@ -136,26 +136,26 @@ flowchart LR
 **1. Create the source kit** (any machine with bash):
 
 ```bash
-deployment/make-source-kit.sh 1.0.0
-# -> dist/cmp-source-1.0.0.tar.gz, .sha256 and BUILD-1.0.0.md
+deployment/make-source-kit.sh 1.1.0
+# -> dist/cmp-source-1.1.0.tar.gz, .sha256 and BUILD-1.1.0.md
 ```
 
 **2. Build the images** on a Linux x86_64 server with Docker 20.10+ and access to Docker Hub, PyPI
 and npm (or internal mirrors; see [`BUILD.md`](deployment/airgap/build/BUILD.md)):
 
 ```bash
-sha256sum -c cmp-source-1.0.0.tar.gz.sha256
-tar -xzf cmp-source-1.0.0.tar.gz && cd cmp-source-1.0.0
+sha256sum -c cmp-source-1.1.0.tar.gz.sha256
+tar -xzf cmp-source-1.1.0.tar.gz && cd cmp-source-1.1.0
 ./build-airgap.sh
-# -> dist/cmp-airgap-1.0.0.tar.gz (+ .sha256): backend, web UI and PostgreSQL images
+# -> dist/cmp-airgap-1.1.0.tar.gz (+ .sha256): backend, web UI and PostgreSQL images
 ```
 
 **3. Install on the air-gapped server** (Linux x86_64 with Docker Engine and the Compose plugin).
 Copy both files over, then:
 
 ```bash
-sha256sum -c cmp-airgap-1.0.0.tar.gz.sha256
-tar -xzf cmp-airgap-1.0.0.tar.gz && cd cmp-airgap-1.0.0
+sha256sum -c cmp-airgap-1.1.0.tar.gz.sha256
+tar -xzf cmp-airgap-1.1.0.tar.gz && cd cmp-airgap-1.1.0
 ./install.sh        # verifies files, generates .env secrets, docker load, starts, waits until healthy
 ./smoke-test.sh     # optional end-to-end check
 ```
