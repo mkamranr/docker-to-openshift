@@ -24,7 +24,7 @@ no image rebuilds, no leaked secrets, no internet access required.**
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/migrate.png" alt="Migrate wizard: select running containers on a Docker host" width="900" />
+  <img src="docs/screenshots/dashboard.png" alt="Dashboard: Docker servers, discovered containers, migration pipeline, recent activity and server health" width="900" />
 </p>
 
 ## Overview
@@ -63,12 +63,16 @@ no internet access, so it fits air-gapped networks where SaaS tools are not an o
 
 <table>
   <tr>
+    <td width="50%"><img src="docs/screenshots/migrate.png" alt="Migrate wizard step 1: choose a Docker server and a Compose application" /><p align="center"><sub>Six-step wizard: pick a server and an application</sub></p></td>
+    <td width="50%"><img src="docs/screenshots/analyze.png" alt="Migrate wizard step 2: compatibility score and findings" /><p align="center"><sub>Compatibility score, warnings and blockers</sub></p></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/servers.png" alt="Docker servers with connection status and discovered containers" /><p align="center"><sub>Docker servers and discovered containers</sub></p></td>
     <td width="50%"><img src="docs/screenshots/project.png" alt="Compatibility findings for a Compose project" /><p align="center"><sub>Compatibility findings with source references</sub></p></td>
-    <td width="50%"><img src="docs/screenshots/directory.png" alt="Active Directory settings" /><p align="center"><sub>Active Directory sign-in, no service account</sub></p></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/users.png" alt="User management with roles" /><p align="center"><sub>User management and roles</sub></p></td>
-    <td width="50%"><img src="docs/screenshots/login.png" alt="Sign-in page" /><p align="center"><sub>Sign in with a domain account</sub></p></td>
+    <td width="50%"><img src="docs/screenshots/directory.png" alt="Active Directory settings" /><p align="center"><sub>Active Directory sign-in, no service account</sub></p></td>
   </tr>
 </table>
 

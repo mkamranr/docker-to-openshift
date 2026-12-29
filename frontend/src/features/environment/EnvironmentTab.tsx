@@ -1,6 +1,6 @@
 import { FormEvent, ReactNode, useEffect, useState } from "react";
 import { useAuth } from "../../app/auth";
-import { Badge, Button, Card, ErrorBanner, Field, inputCls, Modal, Notice, Spinner, Table, useAction, useLoad, Value } from "../../components/ui";
+import { Badge, Button, Card, ErrorBanner, Field, inputCls, inputSized, Modal, Notice, Spinner, Table, useAction, useLoad, Value } from "../../components/ui";
 import { api } from "../../services/api";
 import type { EnvRow, Invocation, ServiceRef } from "../../services/types";
 
@@ -44,7 +44,7 @@ export function EnvironmentTab({ projectId }: { projectId: string }) {
         <>
           <div className="flex items-center gap-2 text-sm">
             <span className="font-medium">Invocation</span>
-            <select aria-label="invocation" className={inputCls + " w-72"} value={invId} onChange={(e) => setInvId(e.target.value)}>
+            <select aria-label="invocation" className={inputSized("w-72")} value={invId} onChange={(e) => setInvId(e.target.value)}>
               {invs.data.map((i) => <option key={i.id} value={i.id}>{i.name}{i.latest_snapshot_version ? "" : " (not resolved)"}</option>)}
             </select>
             {current && <Badge>{current.approval_status}</Badge>}
@@ -72,7 +72,7 @@ function InvocationEnvironment({ invocationId }: { invocationId: string }) {
 
   return (
     <Card title={`Environment — snapshot v${env.data?.snapshot_version ?? "?"}`} actions={
-      <select aria-label="service filter" className={inputCls + " w-48"} value={service} onChange={(e) => setService(e.target.value)}>
+      <select aria-label="service filter" className={inputSized("w-48")} value={service} onChange={(e) => setService(e.target.value)}>
         <option value="">All services</option>
         {(services.data ?? []).map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
       </select>}>

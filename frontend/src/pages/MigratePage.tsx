@@ -9,7 +9,7 @@ import { Link } from "react-router-dom";
 import { useAuth } from "../app/auth";
 import { JobProgress } from "../components/JobProgress";
 import {
-  Badge, Button, Card, cx, EmptyState, ErrorBanner, Field, Icon, inputCls, Notice, PageHeader, ScoreRing, Spinner, StatTile,
+  Badge, Button, Card, cx, EmptyState, ErrorBanner, Field, Icon, inputCls, inputSized, Notice, PageHeader, ScoreRing, Spinner, StatTile,
   StatusDot, Stepper, useAction, useLoad,
 } from "../components/ui";
 import { ManifestExplorer } from "../features/migrations/ManifestExplorer";
@@ -253,7 +253,7 @@ function SelectStep({ onReview }: { onReview: (r: QuickReview) => void }) {
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <span className="text-sm font-medium text-slate-700">Containers to migrate</span>
             {custom && (
-              <input className={inputCls + " w-60"} placeholder="filter by name, image, project" aria-label="filter containers"
+              <input className={inputSized("w-60")} placeholder="filter by name, image, project" aria-label="filter containers"
                 value={q} onChange={(e) => setQ(e.target.value)} />
             )}
           </div>
@@ -323,7 +323,7 @@ function AnalyzeStep({ review, onBack, onNext }: { review: QuickReview; onBack: 
           {findings.map((f) => (
             <li key={f.id}>
               <details className="group">
-                <summary className="flex cursor-pointer list-none items-center gap-3 px-3 py-2.5 hover:bg-slate-50">
+                <summary className="flex cursor-pointer list-none items-center before:hidden gap-3 px-3 py-2.5 hover:bg-slate-50">
                   <span className="w-16"><Badge tone={f.severity}>{f.severity}</Badge></span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-medium text-slate-900">{f.title}</span>

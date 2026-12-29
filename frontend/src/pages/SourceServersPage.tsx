@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../app/auth";
 import { JobProgress } from "../components/JobProgress";
-import { Badge, Button, Card, cx, EmptyState, ErrorBanner, Icon, inputCls, Notice, PageHeader, Spinner, useAction, useLoad } from "../components/ui";
+import { Badge, Button, Card, cx, EmptyState, ErrorBanner, Icon, inputCls, inputSized, Notice, PageHeader, Spinner, useAction, useLoad } from "../components/ui";
 import { AddServerDialog } from "../features/sources/AddServerDialog";
 import { RegisterServer } from "../features/sources/RegisterServer";
 import { isTerminal, submitJob } from "../services/jobs";
@@ -145,7 +145,7 @@ function ServerRow({ server, active, onSelect, onChanged, onRemoved }: {
           <Button onClick={() => void discover()} disabled={action.busy || discovering || !server.enabled}><Icon name="search" />Discover</Button>
           {manage && (
             <details className="relative">
-              <summary className="flex cursor-pointer list-none items-center rounded-md px-2 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100">
+              <summary className="flex cursor-pointer list-none items-center before:hidden rounded-md px-2 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100">
                 More<Icon name="chevronRight" className="ml-0.5 rotate-90" />
               </summary>
               <div className="absolute right-0 z-20 mt-1 w-44 overflow-hidden rounded-lg bg-white py-1 text-sm shadow-xl ring-1 ring-slate-900/10">
@@ -300,14 +300,14 @@ function ServerContainers({ server, refreshKey }: { server: SourceServer; refres
       <div className="flex flex-wrap items-center gap-2 px-5 pt-4">
         <div className="relative">
           <Icon name="search" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input className={inputCls + " w-60 pl-8"} placeholder="Search containers…" aria-label="search containers" value={q}
+          <input className={inputSized("w-60") + " pl-8"} placeholder="Search containers…" aria-label="search containers" value={q}
             onChange={(e) => filter(() => setQ(e.target.value))} />
         </div>
-        <select className={inputCls + " w-36"} aria-label="state" value={state} onChange={(e) => filter(() => setState(e.target.value))}>
+        <select className={inputSized("w-36")} aria-label="state" value={state} onChange={(e) => filter(() => setState(e.target.value))}>
           <option value="">All states</option>
           {states.map((s) => <option key={s} value={s}>{s}</option>)}
         </select>
-        <select className={inputCls + " w-44"} aria-label="compose project" value={compose} onChange={(e) => filter(() => setCompose(e.target.value))}>
+        <select className={inputSized("w-44")} aria-label="compose project" value={compose} onChange={(e) => filter(() => setCompose(e.target.value))}>
           <option value="">All projects</option>
           {composeProjects.map((p) => <option key={p} value={p}>{p}</option>)}
           <option value="-">No Compose project</option>
@@ -359,7 +359,7 @@ function ServerContainers({ server, refreshKey }: { server: SourceServer; refres
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4 text-sm">
           <span className="text-slate-600">Add {selected.size} selected to project</span>
-          <select aria-label="target project" className={inputCls + " w-60"} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+          <select aria-label="target project" className={inputSized("w-60")} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
             <option value="">choose a project…</option>
             {(projects.data?.items ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>

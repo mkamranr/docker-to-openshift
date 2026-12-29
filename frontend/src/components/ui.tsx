@@ -221,6 +221,9 @@ export const inputCls = "w-full rounded-md border-0 bg-white px-2.5 py-1.5 text-
   "ring-slate-300 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-indigo-500 " +
   "disabled:bg-slate-50 disabled:text-slate-500";
 
+/** inputCls with a fixed width (appending "w-36" to inputCls loses to its w-full in the generated CSS). */
+export const inputSized = (width: string) => inputCls.replace("w-full", width);
+
 // --------------------------------------------------------------------------------- tables
 export function Table({ head, children, empty }: { head: ReactNode[]; children: ReactNode; empty?: string }) {
   const hasRows = Array.isArray(children) ? children.length > 0 : !!children;
@@ -353,7 +356,7 @@ export function Stepper({ steps, current, onSelect }: {
   steps: string[]; current: number; onSelect?: (i: number) => void;
 }) {
   return (
-    <ol className="mb-6 flex items-start" aria-label="Progress">
+    <ol className="flex items-start" aria-label="Progress">
       {steps.map((label, i) => {
         const done = i < current;
         const active = i === current;
@@ -392,7 +395,7 @@ export function ScoreRing({ score, label = "Compatibility score", size = 128 }: 
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
         <span className="text-2xl font-semibold tabular-nums text-slate-900">{v}<span className="text-sm font-medium text-slate-400"> / 100</span></span>
-        <span className="text-[10px] font-medium uppercase tracking-wide text-slate-500">{label}</span>
+        <span className="mt-0.5 max-w-[60%] text-center text-[9px] font-medium uppercase leading-tight tracking-wide text-slate-500">{label}</span>
       </div>
     </div>
   );
