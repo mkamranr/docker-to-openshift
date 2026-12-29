@@ -27,7 +27,7 @@ interface ReviewService {
   config_vars: string[]; secret_vars: string[]; notes: { severity: string; field: string | null; message: string }[];
 }
 export interface QuickReview {
-  migration: Migration; project_id: string; namespace: string; services: ReviewService[];
+  migration: Migration; project_id: string; namespace: string; layout?: Layout; services: ReviewService[];
   findings: CompatibilityFinding[]; blocking_findings: number;
   compatibility?: { score: number; checks: number; passed: number; warnings: number; blockers: number };
   plan_errors: { service: string | null; field: string; message: string }[];
@@ -38,7 +38,9 @@ interface QuickResult {
   validation: ValidationReport; state: string;
 }
 type Access = "route" | "loadbalancer" | "none";
-interface Target { access: Access; lbIp: string; lbPort: string }
+// steps: numbered files in deployment order (01-namespace, 02-pvc, ...); single: one file to `oc apply -f`
+type Layout = "steps" | "single";
+interface Target { access: Access; lbIp: string; lbPort: string; layout: Layout }
 
 const IP_RE = /^((25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(25[0-5]|2[0-4]\d|1?\d?\d)$/;
 const SIZE_RE = /^[1-9]\d{0,5}(Mi|Gi|Ti)$/;
@@ -46,7 +48,7 @@ const NS_RE = /^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/;
 export const toLabel = (s: string) => s.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/-{2,}/g, "-").replace(/^-+|-+$/g, "").slice(0, 63);
 
 const STEPS = ["Select Source", "Analyze", "Configure Target", "Generate Manifests", "Validate", "Export"];
-const DEFAULT_TARGET: Target = { access: "route", lbIp: "", lbPort: "80" };
+const DEFAULT_TARGET: Target = { access: "route", lbIp: "", lbPort: "80", layout: "steps" };
 
 /** PVC claims of the review (a claim can be mounted by several services). */
 function claimsOf(review: QuickReview) {
@@ -181,7 +183,7 @@ function SelectStep({ onReview }: { onReview: (r: QuickReview) => void }) {
     if (!server) return;
     const r = await action.run(() => api.post<QuickReview>("/quick-migrations", {
       source_server_id: server.id, container_ids: selected.map((c) => c.id), name: name.trim() || namespace,
-      target_namespace: namespace, external_access: "route",
+      target_namespace: namespace, external_access: "route", layout: DEFAULT_TARGET.layout,
     }));
     if (r) onReview(r);
   };
@@ -375,13 +377,13 @@ function ConfigureStep({ review, target, sizes, onSizes, onBack, onNext }: {
   const ipOk = !t.lbIp.trim() || IP_RE.test(t.lbIp.trim());
   const portOk = t.access !== "loadbalancer" || (/^\d{1,5}$/.test(t.lbPort) && +t.lbPort >= 1 && +t.lbPort <= 65535);
   const sizesOk = Object.values(sizes).every((v) => SIZE_RE.test(v.trim()));
-  const changed = t.access !== target.access
+  const changed = t.access !== target.access || t.layout !== target.layout
     || (t.access === "loadbalancer" && (t.lbIp.trim() !== target.lbIp.trim() || t.lbPort !== target.lbPort));
 
   const next = async () => {
     if (!changed) { onNext(null, t); return; }
     const r = await action.run(() => api.patch<QuickReview>(`/quick-migrations/${review.migration.id}/target`, {
-      external_access: t.access,
+      external_access: t.access, layout: t.layout,
       load_balancer_ip: t.access === "loadbalancer" && t.lbIp.trim() ? t.lbIp.trim() : null,
       ...(t.access === "loadbalancer" ? { load_balancer_port: +t.lbPort } : {}),
     }));
@@ -391,6 +393,12 @@ function ConfigureStep({ review, target, sizes, onSizes, onBack, onNext }: {
   return (
     <Card title="3. Configure target" subtitle={<>Namespace <code>{review.namespace}</code> · {review.services.length} service(s)</>}>
       <div className="grid gap-4 lg:grid-cols-3">
+        <Field label="YAML files" hint={t.layout === "steps" ? "one file per deployment step, applied in order" : "everything except the namespace in one file"}>
+          <select className={inputCls} value={t.layout} onChange={(e) => setT({ ...t, layout: e.target.value as Layout })}>
+            <option value="steps">Step by step: numbered files (01-namespace … app-service)</option>
+            <option value="single">One file to oc apply -f</option>
+          </select>
+        </Field>
         <Field label="External access" hint="for containers that publish a port on the Docker host (databases are never exposed)">
           <select className={inputCls} value={t.access} onChange={(e) => setT({ ...t, access: e.target.value as Access })}>
             <option value="route">OpenShift Route (HTTPS)</option>
@@ -507,6 +515,7 @@ function GenerateStep({ review, target, sizes, onBack, onGenerated }: {
     ["Namespace", <code key="ns">{review.namespace}</code>],
     ["Services", review.services.map((s) => s.name).join(", ")],
     ["External access", access],
+    ["YAML files", target.layout === "steps" ? "step by step, numbered files" : "one file"],
     ["Volumes", Object.keys(sizes).length ? Object.entries(sizes).map(([k, v]) => `${k} ${v.trim()}`).join(", ") : "none"],
     ["Secrets", secrets ? `${secrets} value(s), as placeholders` : "none"],
     ["Findings", `${review.findings.length} (${blocking} blocking)`],
@@ -595,11 +604,13 @@ function ExportStep({ review, result, onRestart }: { review: QuickReview; result
   const action = useAction();
   const [saved, setSaved] = useState<string | null>(null);
   const v = result.validation;
-  // The applyable file first, then the Secret template and helper files.
-  const yamlFiles = Object.entries(result.manifest_set.files ?? {})
-    .filter(([p]) => p.startsWith("openshift/") && p.endsWith(".yaml"))
-    .sort(([a], [b]) => a.length - b.length || a.localeCompare(b));
   const base = (p?: string) => p?.split("/").pop();
+  const all = Object.entries(result.manifest_set.files ?? {}).filter(([p]) => p.startsWith("openshift/") && p.endsWith(".yaml"));
+  // Step layout: numbered files, in order, each with the title of its "# Step N of M: ..." header line.
+  const steps = all.filter(([p]) => /^\d{2}-/.test(base(p) ?? "")).sort(([a], [b]) => a.localeCompare(b))
+    .map(([path, text]) => ({ path, text, title: /^# Step \d+ of \d+: (.*)/.exec(text)?.[1] ?? "" }));
+  // One-file layout: the applyable file first, then the Secret template and helper files.
+  const yamlFiles = steps.length ? [] : all.sort(([a], [b]) => a.length - b.length || a.localeCompare(b));
   const pkg = async () => {
     const r = await action.run(() => download(`/migrations/${review.migration.id}/package`));
     if (!r) return;
@@ -615,6 +626,23 @@ function ExportStep({ review, result, onRestart }: { review: QuickReview; result
         <Button onClick={() => void pkg()} disabled={action.busy || !v.passed}><Icon name="download" />Download package (.tar.gz)</Button>
         <Link to={`/projects/${review.project_id}`}><Button variant="secondary">Open advanced view</Button></Link>
       </div>
+      {steps.length > 0 && (
+        <ol className="mt-4 divide-y divide-slate-100 rounded-lg border border-slate-200" aria-label="Deployment steps">
+          {steps.map((st, i) => (
+            <li key={st.path} className="flex items-center gap-3 px-3 py-2 text-sm">
+              <span className="w-6 shrink-0 text-right font-semibold text-slate-400">{i + 1}</span>
+              <Button variant="secondary" onClick={() => saveText(base(st.path) || st.path, st.text)}>
+                <Icon name="file" />{base(st.path)}
+              </Button>
+              <span className="min-w-0 text-slate-600">{st.title}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {steps.length > 0 && (
+        <p className="mt-3 text-sm text-slate-600">Apply the files in order. The comments at the top of each file have the
+          exact command and what to check before the next step.</p>
+      )}
       {yamlFiles.length > 0 && (
         <div className="mt-4 flex flex-wrap items-center gap-2" role="group" aria-label="YAML files">
           <span className="text-sm text-slate-600">YAML files:</span>
@@ -625,11 +653,11 @@ function ExportStep({ review, result, onRestart }: { review: QuickReview; result
           ))}
         </div>
       )}
-      <ol className="mt-5 list-inside list-decimal space-y-1 text-sm text-slate-600">
+      {yamlFiles.length > 0 && <ol className="mt-5 list-inside list-decimal space-y-1 text-sm text-slate-600">
         <li>Push the images to the registry shown in Configure target.</li>
         <li>Create the Secret from <code>{base(yamlFiles.find(([p]) => p.includes("secret"))?.[0]) ?? "the Secret template"}</code> with the real values.</li>
         <li>Read the comments at the top of <code>{base(yamlFiles[0]?.[0]) ?? "the main file"}</code> (namespace, SCC, IP), then run <code>oc apply -f</code>.</li>
-      </ol>
+      </ol>}
       <div className="mt-3"><ErrorBanner error={action.error} /></div>
       {saved && <Notice tone="success">Saved {saved}. The README in the package lists the deployment steps.</Notice>}
       {!v.passed && <Notice tone="warn">The package can be downloaded once validation passes.</Notice>}

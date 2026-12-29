@@ -6,6 +6,7 @@ Uses the real SSH connector against the simulated Docker host, like test_api_dis
 from __future__ import annotations
 
 import gzip
+import json
 import os
 
 import yaml
@@ -63,28 +64,36 @@ def test_quick_migration_from_running_containers(env):
     if os.environ.get("CMP_DUMP_QUICK"):
         for p, v in sorted(files.items()):
             print(f"===== {p}\n{v}")
-    # One applyable file plus one Secret template (like a hand-written OpenShift deployment).
-    assert set(files) == {"openshift/shop.yaml", "openshift/shop-secret.yaml", "migration-metadata.json"}
-    main = files["openshift/shop.yaml"]
-    docs = [d for d in yaml.safe_load_all(main) if d]
+    # Default: numbered files in deployment order, one per manual step; empty steps are left out
+    # (the simulated host's containers publish no ports and mount no volumes; see test_simple_layout.py).
+    assert set(files) == {"openshift/01-namespace.yaml", "openshift/02-secret.yaml", "openshift/03-db.yaml",
+                          "openshift/04-deployment.yaml", "migration-metadata.json"}
+    assert files["openshift/01-namespace.yaml"].startswith("# Step 1 of 4: create the namespace")
+    every = "\n".join(files.values())
+    assert "&id00" not in every
+    docs = [d for p, t in files.items() if p.endswith(".yaml") for d in yaml.safe_load_all(t) if d]
     kinds = sorted({d["kind"] for d in docs})
-    # (the simulated host's containers publish no ports and mount no volumes; see test_simple_layout.py)
-    assert kinds == ["Deployment", "ServiceAccount"], kinds
-    assert "&id00" not in main
-    assert "Secret" not in kinds and "ConfigMap" not in kinds and "StatefulSet" not in kinds
+    assert kinds == ["Deployment", "Namespace", "Secret", "ServiceAccount"], kinds
+    assert "ConfigMap" not in kinds and "StatefulSet" not in kinds
+    db_file = {d["metadata"]["name"] for d in yaml.safe_load_all(files["openshift/03-db.yaml"]) if d}
+    assert db_file == {"shop-db", "db", "standalone-cache"}  # data stores (postgres, redis) come first
     deps = {d["metadata"]["name"]: d for d in docs if d["kind"] == "Deployment"}
+    assert set(deps) == {"api", "db", "standalone-cache"}
     api_c = deps["api"]["spec"]["template"]["spec"]["containers"][0]
     # Images point at the internal registry of the target namespace; nothing is rebuilt.
     assert api_c["image"] == "image-registry.openshift-image-registry.svc:5000/shop-prod/demo-api:1.4.2"
+    assert "podman push $REG/shop-prod/demo-api:1.4.2" in files["openshift/01-namespace.yaml"]
     api_env = {e["name"]: e for e in api_c["env"]}
     assert api_env["APP_PORT"]["value"] == "8080"
     assert api_env["API_SECRET_KEY"]["valueFrom"]["secretKeyRef"] == {"name": "shop-env", "key": "API_SECRET_KEY"}
     # postgres starts as root: own ServiceAccount (anyuid) and a PGDATA subfolder on the fresh volume.
     db_pod = deps["db"]["spec"]["template"]["spec"]
     assert db_pod["serviceAccountName"] == "shop-db" and "securityContext" not in db_pod
-    assert "oc adm policy add-scc-to-user anyuid -z shop-db -n shop-prod" in main
-    secret = files["openshift/shop-secret.yaml"]
+    assert "oc adm policy add-scc-to-user anyuid -z shop-db -n shop-prod" in files["openshift/03-db.yaml"]
+    secret = files["openshift/02-secret.yaml"]
     assert "API_SECRET_KEY" in secret and "__CMP_PLACEHOLDER__" in secret
+    meta = json.loads(files["migration-metadata.json"])
+    assert meta["layout"] == "steps" and meta["apply"] == ["openshift/03-db.yaml", "openshift/04-deployment.yaml"]
     assert out["validation"]["passed"]
 
     # The same objects are visible in the advanced view, and the package export works.
@@ -139,9 +148,27 @@ def test_pvc_sizes_chosen_in_the_review_step(env):
     assert unknown.status_code == 422 and unknown.json()["error"]["code"] == "unknown_claim"
     g = c.post(gen, headers=admin, json={"accept_reason": reason, "sizes": {"data": "25Gi"}})
     assert g.status_code == 200, g.text
-    pvc = next(d for d in yaml.safe_load_all(g.json()["manifest_set"]["files"]["openshift/shop.yaml"])
+    pvc = next(d for d in yaml.safe_load_all(g.json()["manifest_set"]["files"]["openshift/02-pvc.yaml"])
                if d and d["kind"] == "PersistentVolumeClaim")
     assert pvc["metadata"]["name"] == "data" and pvc["spec"]["resources"]["requests"]["storage"] == "25Gi"
+
+
+def test_one_file_layout_can_be_chosen(env):
+    c, admin, sid = env["client"], env["admin"], env["server"]["id"]
+    ids = _discover(env)
+    review = c.post("/api/v1/quick-migrations", headers=admin, json={
+        "source_server_id": sid, "container_ids": [ids["demo-api-1"]], "name": "shop",
+        "target_namespace": "shop-prod"}).json()
+    assert review["layout"] == "steps"
+    mid = review["migration"]["id"]
+    assert c.patch(f"/api/v1/quick-migrations/{mid}/target", headers=admin, json={"layout": "pile"}).status_code == 422
+    r = c.patch(f"/api/v1/quick-migrations/{mid}/target", headers=admin, json={"layout": "single"})
+    assert r.status_code == 200 and r.json()["layout"] == "single"
+    g = c.post(f"/api/v1/quick-migrations/{mid}/generate", headers=admin, json={"accept_reason": "reviewed here"})
+    assert g.status_code == 200, g.text
+    files = g.json()["manifest_set"]["files"]
+    assert set(files) == {"openshift/shop.yaml", "openshift/shop-secret.yaml", "migration-metadata.json"}
+    assert g.json()["validation"]["passed"]
 
 
 def test_quick_migration_rejects_unknown_containers(env):

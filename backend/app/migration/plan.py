@@ -115,6 +115,8 @@ class ServicePlan(_Strict):
     # restricted-v2 (default) or anyuid: images that must start as root (e.g. the official postgres image)
     # get their own ServiceAccount; an administrator grants it the anyuid SCC.
     scc: Literal["restricted-v2", "anyuid"] = "restricted-v2"
+    # database services get their own step files (db, db-service) in the step-by-step layout
+    tier: Literal["app", "database"] = "app"
     service_type: Literal["ClusterIP", "LoadBalancer"] = "ClusterIP"
     load_balancer_ip: str | None = None  # MetalLB fixed IP; None renders a CHANGE_ME placeholder
     wait_for: list[WaitFor] = Field(default_factory=list)
@@ -135,8 +137,9 @@ class MigrationPlan(_Strict):
     service_account: str | None = None
     default_storage_class: str | None = None
     # split: one object per file + kustomization (advanced view); single: one `<app>.yaml` to `oc apply -f`,
-    # plus a Secret template and, for bind-mounted code, a loader pod (simple "Migrate" flow).
-    layout: Literal["split", "single"] = "split"
+    # plus a Secret template and, for bind-mounted code, a loader pod; steps: numbered files in deployment
+    # order (01-namespace, 02-pvc, ... app-service), one per manual step (default of the "Migrate" wizard).
+    layout: Literal["split", "single", "steps"] = "split"
     services: dict[str, ServicePlan] = Field(default_factory=dict)
 
 
