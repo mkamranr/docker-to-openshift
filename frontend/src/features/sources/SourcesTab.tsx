@@ -1,6 +1,6 @@
 import { ChangeEvent, useState } from "react";
 import { useAuth } from "../../app/auth";
-import { Badge, Button, Card, ErrorBanner, inputCls, Modal, Notice, Spinner, Table, useAction, useLoad } from "../../components/ui";
+import { Badge, Button, Card, ErrorBanner, inputSized, Modal, Notice, Spinner, Table, useAction, useLoad } from "../../components/ui";
 import { api } from "../../services/api";
 import type { SourceFile } from "../../services/types";
 
@@ -84,7 +84,7 @@ export function SourcesTab({ projectId }: { projectId: string }) {
               <td className="px-2 py-1.5">v{f.version}{!f.is_current && " (old)"}</td>
               <td className="px-2 py-1.5">
                 {writable && f.is_current ? (
-                  <select aria-label={`role for ${f.path}`} className={inputCls + " w-32"} value={f.role}
+                  <select aria-label={`role for ${f.path}`} className={inputSized("w-32")} value={f.role}
                     onChange={(e) => void setRole(f, e.target.value)}>
                     {ROLES.map((r) => <option key={r}>{r}</option>)}
                   </select>
