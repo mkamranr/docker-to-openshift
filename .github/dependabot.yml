@@ -1,20 +1,41 @@
+# One grouped PR per ecosystem per week. Major version upgrades of application
+# dependencies and base images are planned work, so Dependabot skips them
+# (security updates still arrive regardless of these settings).
 version: 2
 updates:
-  - package-ecosystem: pip
-    directory: /backend
-    schedule: { interval: weekly }
-  - package-ecosystem: npm
-    directory: /frontend
-    schedule: { interval: weekly }
-    groups:
-      npm-minor:
-        update-types: [minor, patch]
-  - package-ecosystem: docker
-    directory: /backend
-    schedule: { interval: weekly }
-  - package-ecosystem: docker
-    directory: /frontend
-    schedule: { interval: weekly }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule: { interval: weekly }
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
+    groups:
+      frontend:
+        patterns: ["*"]
+
+  - package-ecosystem: pip
+    directory: /backend
+    schedule: { interval: weekly }
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
+    groups:
+      backend:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directories: [/backend, /frontend]
+    schedule: { interval: weekly }
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
+    groups:
+      base-images:
+        patterns: ["*"]
