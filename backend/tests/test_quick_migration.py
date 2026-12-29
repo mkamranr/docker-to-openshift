@@ -151,3 +151,33 @@ def test_quick_migration_rejects_unknown_containers(env):
         "source_server_id": sid, "container_ids": ["00000000-0000-0000-0000-000000000001"], "name": "x",
         "target_namespace": "x"})
     assert r.status_code == 422 and r.json()["error"]["code"] == "unknown_containers"
+
+
+def test_wizard_changes_target_settings_and_reports_compatibility(env):
+    c, admin, eng, sid = env["client"], env["admin"], env["eng"], env["server"]["id"]
+    ids = _discover(env)
+    review = c.post("/api/v1/quick-migrations", headers=eng, json={
+        "source_server_id": sid, "container_ids": [ids["demo-api-1"], ids["demo-db-1"]], "name": "shop",
+        "target_namespace": "shop-prod"}).json()
+    mid = review["migration"]["id"]
+    comp = review["compatibility"]
+    assert 0 <= comp["score"] <= 100 and comp["checks"] >= comp["passed"] > 0
+    assert comp["blockers"] == review["blocking_findings"]
+
+    url = f"/api/v1/quick-migrations/{mid}/target"
+    assert c.patch(url, headers=eng, json={"external_access": "loadbalancer", "load_balancer_ip": "10.0.0.300"}).status_code == 422
+    r = c.patch(url, headers=eng, json={"external_access": "loadbalancer", "load_balancer_ip": "10.0.0.50",
+                                        "load_balancer_port": 8080})
+    assert r.status_code == 200, r.text
+    # (the simulated containers publish no ports, so no Service is exposed; the plan is rebuilt though)
+    rev = r.json()["migration"]["plan_revision"]
+    assert rev > review["migration"]["plan_revision"]
+    r = c.patch(url, headers=eng, json={"external_access": "none"})
+    assert r.json()["migration"]["plan_revision"] == rev + 1
+    assert {s["access"] for s in r.json()["services"]} == {None}
+
+    # After generating, the settings can still change (manifests then need regenerating); not once approved.
+    g = c.post(f"/api/v1/quick-migrations/{mid}/generate", headers=admin, json={"accept_reason": "reviewed on the confirmation screen"})
+    assert g.status_code == 200, g.text
+    r = c.patch(url, headers=eng, json={"external_access": "route"})
+    assert r.status_code == 200 and r.json()["migration"]["state"] in ("COMPATIBILITY_REVIEW", "PLAN_READY")

@@ -84,10 +84,11 @@ describe("Source servers: discover", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     fireEvent.click(await screen.findByRole("button", { name: "Discover" }));
 
-    expect(await screen.findByText(/Discovered containers on legacy-01/, {}, { timeout: 8000 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Discovered containers" }, { timeout: 8000 })).toBeInTheDocument();
+    expect(screen.getByText("on legacy-01")).toBeInTheDocument();
     expect(await screen.findByText("nginx:1.27")).toBeInTheDocument();
     // The job must finish with its result (from the `end` event), not with the earlier status event.
-    expect(screen.getByText("Discovered 1 container(s), 1 image(s).")).toBeInTheDocument();
+    expect(await screen.findByText("Discovered 1 container(s), 1 image(s).", {}, { timeout: 8000 })).toBeInTheDocument();
     window.removeEventListener("error", onErr);
     expect(errors).toEqual([]);
   }, 15000);
@@ -112,6 +113,7 @@ describe("Source servers: discover", () => {
     fireEvent.change(screen.getByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "pw" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    fireEvent.click(await screen.findByText("More"));
     fireEvent.click(await screen.findByRole("button", { name: "Edit roots" }));
     const box = screen.getByLabelText(/^Allowed roots/) as HTMLTextAreaElement;
     expect(box.value).toBe("/srv/apps");
@@ -119,6 +121,6 @@ describe("Source servers: discover", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save roots" }));
     expect(await screen.findByText(/Allowed roots updated: \/srv\/apps, \/opt\/webapp/)).toBeInTheDocument();
     expect(patches).toEqual([{ allowed_roots: ["/srv/apps", "/opt/webapp"] }]);
-    expect(await screen.findByText(/Allowed roots: \/srv\/apps, \/opt\/webapp/)).toBeInTheDocument();
+    expect(await screen.findByText("/srv/apps, /opt/webapp")).toBeInTheDocument();
   });
 });

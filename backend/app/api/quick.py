@@ -29,11 +29,7 @@ from .settings import settings_row as platform_settings
 router = APIRouter(tags=["quick-migrations"])
 
 
-class QuickIn(BaseModel):
-    source_server_id: uuid.UUID
-    container_ids: list[uuid.UUID] = Field(min_length=1, max_length=200)
-    name: str = Field(min_length=1, max_length=100)
-    target_namespace: str
+class TargetIn(BaseModel):
     # The image registry is NOT chosen here: it is the administrator's platform setting (Settings page).
     external_access: Literal["route", "loadbalancer", "none"] = "route"
     load_balancer_ip: str | None = Field(default=None, max_length=15)
@@ -46,6 +42,13 @@ class QuickIn(BaseModel):
         if v and not re.fullmatch(r"((25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(25[0-5]|2[0-4]\d|1?\d?\d)", v):
             raise ValueError("not an IPv4 address")
         return v
+
+
+class QuickIn(TargetIn):
+    source_server_id: uuid.UUID
+    container_ids: list[uuid.UUID] = Field(min_length=1, max_length=200)
+    name: str = Field(min_length=1, max_length=100)
+    target_namespace: str
 
     @field_validator("target_namespace")
     @classmethod
@@ -107,6 +110,20 @@ def start_quick(body: QuickIn, db: Session = Depends(get_db), crypto: Crypto = D
 def get_quick(migration_id: uuid.UUID, db: Session = Depends(get_db),
               user: User = Depends(require(Perm.PROJECT_READ))) -> dict:
     return _call(quick.review, db, _load(db, user, migration_id, Perm.PROJECT_READ))
+
+
+@router.patch("/quick-migrations/{migration_id}/target")
+def update_target(migration_id: uuid.UUID, body: TargetIn, db: Session = Depends(get_db),
+                  user: User = Depends(require(Perm.PROJECT_WRITE))) -> dict:
+    """Change how the application is exposed on OpenShift (wizard step 3) before generating."""
+    m = _load(db, user, migration_id, Perm.PROJECT_WRITE)
+    _call(quick.reconfigure, db, m, user, image_registry=platform_settings(db).image_registry,
+          external_access=body.external_access, load_balancer_ip=body.load_balancer_ip,
+          load_balancer_port=body.load_balancer_port)
+    record(db, "quick_migration.target", user=user, project_id=m.project_id, target_type="migration", target_id=m.id,
+           details=body.model_dump())
+    db.commit()
+    return _call(quick.review, db, m)
 
 
 @router.post("/quick-migrations/{migration_id}/generate")

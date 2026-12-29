@@ -121,7 +121,8 @@ runs containers too. Each server needs Docker and `openssh-server`.
 
 The script creates the read-only account `cmp-discovery`, adds it to the `docker` group, gives it read
 access to the Compose directories and installs the platform's SSH key, which is limited to this
-platform's address when it is an IP. It then reports the server's SSH host keys. The platform only
+platform's address when it is an IP (on the server the platform itself runs on, also from the local Docker
+networks, because the platform container connects from there). It then reports the server's SSH host keys. The platform only
 connects if the server presents one of those keys, so nobody needs to compare fingerprints by hand.
 The command works once and expires after 30 minutes. It is safe to run again if something needed fixing.
 
@@ -129,7 +130,7 @@ The command works once and expires after 30 minutes. It is safe to run again if 
   server and run `sudo bash enroll-<name>.sh`. It prints an enrollment code; paste it into the dialog
   (*Server cannot reach the platform?*).
 - **The platform reaches the server by another address** (NAT, DNS name)? Enter it as *Server address*.
-- **Remove a server**: *Remove* on its row, then run `sudo userdel -r cmp-discovery` on the server.
+- **Remove a server**: *More → Remove* on its card, then run `sudo userdel -r cmp-discovery` on the server.
 - **Own SSH key**: if your policy requires managing accounts and keys yourself, use
   *Add server → Advanced: use my own SSH key*.
 

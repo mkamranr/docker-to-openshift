@@ -31,6 +31,15 @@ const ICONS: Record<string, string> = {
   terminal: "M4 5h16v14H4zM7.5 9.5l3 2.5-3 2.5M12.5 15h4",
   file: "M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8zM14 3v5h5",
   clock: "M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z",
+  home: "M4 10.5L12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z",
+  search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4",
+  play: "M8 5.5v13l10-6.5z",
+  arrowRight: "M5 12h14M13 6l6 6-6 6",
+  arrowLeft: "M19 12H5M11 6l-6 6 6 6",
+  chevronLeft: "M15 6l-6 6 6 6",
+  fingerprint: "M12 11v3.5M8.5 7.5a5 5 0 0 1 8.5 3.5v2M7 11a5 5 0 0 1 .3-1.7M7 14v-3M17 16.5a12 12 0 0 1-.6 3M10 21a12 12 0 0 1-1-5v-5a3 3 0 0 1 6 0v3",
+  activity: "M3 12h4l3-8 4 16 3-8h4",
+  rocket: "M5 15c-1.5 1.5-2 4.5-2 6 1.5 0 4.5-.5 6-2M9 15l-3-3 3-4.5C11 5 15 3 21 3c0 6-2 10-4.5 12L12 18zM15 9h.01",
 };
 
 export function Icon({ name, className }: { name: keyof typeof ICONS | string; className?: string }) {
@@ -335,4 +344,62 @@ export function useAction() {
     }
   }, []);
   return { busy, error, run, setError };
+}
+
+
+// ------------------------------------------------------------------------------- wizard bits
+/** Numbered steps joined by a line: done (check), current (ring), upcoming (grey). */
+export function Stepper({ steps, current, onSelect }: {
+  steps: string[]; current: number; onSelect?: (i: number) => void;
+}) {
+  return (
+    <ol className="mb-6 flex items-start" aria-label="Progress">
+      {steps.map((label, i) => {
+        const done = i < current;
+        const active = i === current;
+        const clickable = done && !!onSelect;
+        return (
+          <li key={label} aria-current={active ? "step" : undefined} className="relative flex flex-1 flex-col items-center text-center">
+            {i > 0 && <span aria-hidden className={cx("absolute right-1/2 top-4 h-0.5 w-full -translate-y-1/2",
+              i <= current ? "bg-indigo-500" : "bg-slate-200")} />}
+            <button type="button" disabled={!clickable} onClick={() => onSelect?.(i)} aria-label={`Step ${i + 1}: ${label}`}
+              className={cx("relative z-10 flex h-8 w-8 items-center justify-center rounded-full text-sm font-semibold ring-2 transition-colors",
+                done ? "bg-indigo-600 text-white ring-indigo-600" : active ? "bg-white text-indigo-700 ring-indigo-600"
+                  : "bg-white text-slate-400 ring-slate-200", clickable && "hover:bg-indigo-500")}>
+              {done ? <Icon name="check" /> : i + 1}
+            </button>
+            <span className={cx("mt-2 max-w-[7rem] text-xs font-medium leading-tight",
+              active ? "text-indigo-700" : done ? "text-slate-700" : "text-slate-400")}>{label}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** Circular 0-100 score. Colour follows the value: green >= 80, amber >= 50, red below. */
+export function ScoreRing({ score, label = "Compatibility score", size = 128 }: { score: number; label?: string; size?: number }) {
+  const r = 52;
+  const c = 2 * Math.PI * r;
+  const v = Math.max(0, Math.min(100, Math.round(score)));
+  const color = v >= 80 ? "#059669" : v >= 50 ? "#d97706" : "#dc2626";
+  return (
+    <div className="relative shrink-0" style={{ width: size, height: size }} role="img" aria-label={`${label}: ${v} out of 100`}>
+      <svg viewBox="0 0 120 120" className="h-full w-full -rotate-90">
+        <circle cx="60" cy="60" r={r} fill="none" stroke="#e2e8f0" strokeWidth="10" />
+        <circle cx="60" cy="60" r={r} fill="none" stroke={color} strokeWidth="10" strokeLinecap="round"
+          strokeDasharray={`${(v / 100) * c} ${c}`} />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <span className="text-2xl font-semibold tabular-nums text-slate-900">{v}<span className="text-sm font-medium text-slate-400"> / 100</span></span>
+        <span className="text-[10px] font-medium uppercase tracking-wide text-slate-500">{label}</span>
+      </div>
+    </div>
+  );
+}
+
+/** Coloured status dot (healthy / warning / error / unknown). */
+export function StatusDot({ tone }: { tone: "ok" | "warn" | "bad" | "unknown" }) {
+  const c = { ok: "bg-emerald-500", warn: "bg-amber-500", bad: "bg-red-500", unknown: "bg-slate-300" }[tone];
+  return <span aria-hidden className={cx("inline-block h-2.5 w-2.5 shrink-0 rounded-full", c)} />;
 }

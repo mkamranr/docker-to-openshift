@@ -70,7 +70,8 @@ print("discovered:", names)'
 if OUT=$(bash -c "$COMMAND" 2>&1); then echo "used command should not run again: $OUT"; exit 1; fi
 printf '%s\n' "$OUT" | grep -q "used or expired enrollment" || { echo "no clear error for a used command: $OUT"; exit 1; }
 echo "used command refused with: $OUT"
-sudo grep -q 'from="127.0.0.1",no-port-forwarding' ~cmp-discovery/.ssh/authorized_keys
+# The platform runs on this machine: the key also accepts the local Docker networks (the default bridge here).
+sudo grep docker-to-openshift ~cmp-discovery/.ssh/authorized_keys | grep -q '^from="127.0.0.1,[^"]*172\.17\.0\.0/16[^"]*",no-port-forwarding'
 id -nG cmp-discovery | grep -qw docker
 
 echo "== Enrollment end-to-end test passed"

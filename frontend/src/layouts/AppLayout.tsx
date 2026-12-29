@@ -6,9 +6,9 @@ import { ChangePasswordDialog } from "../components/ChangePasswordDialog";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { cx, Icon, Logo } from "../components/ui";
 
-function NavItem({ to, icon, children }: { to: string; icon: string; children: string }) {
+function NavItem({ to, icon, children, end }: { to: string; icon: string; children: string; end?: boolean }) {
   return (
-    <NavLink to={to} className={({ isActive }) => cx(
+    <NavLink to={to} end={end} className={({ isActive }) => cx(
       "group flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium transition-colors",
       isActive ? "bg-white/10 text-white" : "text-slate-400 hover:bg-white/5 hover:text-white")}>
       <Icon name={icon} className="h-[18px] w-[18px] opacity-80 group-hover:opacity-100" />
@@ -106,6 +106,7 @@ export function AppLayout() {
           <div className="lg:hidden"><MobileAccount /></div>
         </div>
         <nav className="flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-1 lg:flex-col lg:overflow-y-auto" aria-label="Main">
+          <NavItem to="/" end icon="home">Dashboard</NavItem>
           {can("source_server:discover") && (
             <>
               <Section>Migration</Section>

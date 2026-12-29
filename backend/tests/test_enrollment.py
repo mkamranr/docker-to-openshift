@@ -117,6 +117,7 @@ def test_key_not_installed_fails_clearly(client, admin, ssh_server):  # noqa: F8
     e = create(client, admin)
     r = client.post(f"/api/v1/enroll/{token_of(e)}/complete", json=report(ssh_server))
     assert r.status_code == 502 and r.json()["error"]["code"] == "authentication_failed"
+    assert "sshd" in r.json()["error"]["message"]  # actionable hint
     assert client.get("/api/v1/source-servers", headers=admin).json() == []
 
 
@@ -153,7 +154,7 @@ def test_rbac_validation_and_delete(client, admin, ssh_server):  # noqa: F811
     assert client.get("/api/v1/enroll/not-a-token/script").status_code == 404
 
     e = create(client, admin, restrict_from_ip="10.0.0.5")
-    assert 'from="10.0.0.5"' in client.get(f"/api/v1/enroll/{token_of(e)}/script").text
+    assert "FROM_IP=10.0.0.5" in client.get(f"/api/v1/enroll/{token_of(e)}/script").text
     install_platform_key(ssh_server, e["id"])
     sid = client.post(f"/api/v1/enroll/{token_of(e)}/complete", json=report(ssh_server)).json()["server"]["id"]
     # Same name again is refused.

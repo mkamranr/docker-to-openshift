@@ -14,7 +14,7 @@ from sqlalchemy import select
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api import (
-    analysis, auth, enrollment, inventory, invocations, jobs, llm, migrations, projects, quick, source_servers,
+    analysis, auth, dashboard, enrollment, inventory, invocations, jobs, llm, migrations, projects, quick, source_servers,
     sources,
 )
 from app.api import settings as settings_api  # aliased: `settings` is the config object in create_app
@@ -92,7 +92,7 @@ async def _lifespan(app: FastAPI):
 
 def create_app(settings: Settings | None = None, *, create_schema: bool = False) -> FastAPI:
     settings = settings or get_settings()
-    app = FastAPI(title="Container Migration Platform", version="1.1.0", lifespan=_lifespan,
+    app = FastAPI(title="Container Migration Platform", version="1.2.0", lifespan=_lifespan,
                   openapi_url=f"{API_PREFIX}/openapi.json", docs_url=f"{API_PREFIX}/docs")
     app.state.settings = settings
     app.state.crypto = Crypto(settings.master_key)
@@ -151,7 +151,7 @@ def create_app(settings: Settings | None = None, *, create_schema: bool = False)
     def health() -> dict:
         return {"status": "ok"}
 
-    for module in (auth, projects, sources, invocations, inventory, enrollment, source_servers, analysis, llm, jobs, migrations,
+    for module in (auth, dashboard, projects, sources, invocations, inventory, enrollment, source_servers, analysis, llm, jobs, migrations,
                    quick, settings_api, directory_api):
         app.include_router(module.router, prefix=API_PREFIX)
     return app
