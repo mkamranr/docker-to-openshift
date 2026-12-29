@@ -19,7 +19,7 @@ services:
       retries: 10
 
   backend:
-    image: ${CMP_BACKEND_IMAGE:-cmp-backend:1.2.0}
+    image: ${CMP_BACKEND_IMAGE:-cmp-backend:1.2.1}
     build:
       context: ../backend
     restart: unless-stopped
@@ -44,7 +44,7 @@ services:
   # Background job worker: same image, claims jobs from the PostgreSQL job journal.
   # Scale with `docker compose up -d --scale worker=N`; claiming is atomic.
   worker:
-    image: ${CMP_BACKEND_IMAGE:-cmp-backend:1.2.0}
+    image: ${CMP_BACKEND_IMAGE:-cmp-backend:1.2.1}
     restart: unless-stopped
     depends_on:
       postgres:
@@ -60,7 +60,7 @@ services:
       - artifact-data:/data/artifacts
 
   frontend:
-    image: ${CMP_FRONTEND_IMAGE:-cmp-frontend:1.2.0}
+    image: ${CMP_FRONTEND_IMAGE:-cmp-frontend:1.2.1}
     build:
       context: ../frontend
     restart: unless-stopped
