@@ -37,7 +37,7 @@ jobs:
             org.opencontainers.image.title=docker-to-openshift-${{ matrix.component }}
             org.opencontainers.image.description=Docker to OpenShift migration platform (${{ matrix.component }})
             org.opencontainers.image.licenses=Apache-2.0
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.component }}
           push: true
