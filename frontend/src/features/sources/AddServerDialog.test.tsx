@@ -15,8 +15,8 @@ const ENROLLMENT = {
   restrict_from_ip: null, username: "cmp-discovery", server_id: null, expires_at: "2026-12-29T10:30:00Z",
   commands: {
     script_url: "http://localhost:3000/api/v1/enroll/tok/script",
-    curl: "curl -fsSL http://localhost:3000/api/v1/enroll/tok/script | sudo bash",
-    wget: "wget -qO- http://localhost:3000/api/v1/enroll/tok/script | sudo bash",
+    curl: "curl -sSL http://localhost:3000/api/v1/enroll/tok/script | sudo bash",
+    wget: "wget -qO- --content-on-error http://localhost:3000/api/v1/enroll/tok/script | sudo bash",
   },
 };
 

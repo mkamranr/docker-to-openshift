@@ -3,7 +3,7 @@
 Flow:
 1. An admin creates an enrollment. The platform generates a per-server ed25519 key pair (private key in
    the encrypted secret store) and a single-use token that is stored only as a keyed hash.
-2. The admin runs ``curl -fsSL <platform>/api/v1/enroll/<token>/script | sudo bash`` on the server.
+2. The admin runs ``curl -sSL <platform>/api/v1/enroll/<token>/script | sudo bash`` on the server.
    The script creates the ``cmp-discovery`` account, grants docker access, installs the platform's
    public key and reports the server's own SSH host keys back to the platform.
 3. The platform connects to the server. The host key it is shown must be one of the keys the server
@@ -130,8 +130,9 @@ def commands(platform_url: str, token: str) -> dict[str, str]:
     url = f"{platform_url}/api/v1/enroll/{token}/script"
     return {
         "script_url": url,
-        "curl": f"curl -fsSL {shlex.quote(url)} | sudo bash",
-        "wget": f"wget -qO- {shlex.quote(url)} | sudo bash",
+        # No -f: on an unknown/used/expired token the platform answers with a script that prints why and exits 1.
+        "curl": f"curl -sSL {shlex.quote(url)} | sudo bash",
+        "wget": f"wget -qO- --content-on-error {shlex.quote(url)} | sudo bash",
     }
 
 

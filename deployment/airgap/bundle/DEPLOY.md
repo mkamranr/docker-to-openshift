@@ -114,7 +114,7 @@ runs containers too. Each server needs Docker and `openssh-server`.
 2. Copy the command shown and run it **on that server**:
 
    ```bash
-   curl -fsSL https://<platform>:8443/api/v1/enroll/<one-time-token>/script | sudo bash
+   curl -sSL https://<platform>:8443/api/v1/enroll/<one-time-token>/script | sudo bash
    ```
 
 3. The dialog shows **Connected** within a few seconds.

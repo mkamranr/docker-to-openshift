@@ -67,7 +67,9 @@ assert "e2e-web" in names, names
 print("discovered:", names)'
 
 # Re-running the same (now used) command must fail cleanly, and the account must be key-only.
-if bash -c "$COMMAND" 2>/dev/null; then echo "used command should not run again"; exit 1; fi
+if OUT=$(bash -c "$COMMAND" 2>&1); then echo "used command should not run again: $OUT"; exit 1; fi
+printf '%s\n' "$OUT" | grep -q "used or expired enrollment" || { echo "no clear error for a used command: $OUT"; exit 1; }
+echo "used command refused with: $OUT"
 sudo grep -q 'from="127.0.0.1",no-port-forwarding' ~cmp-discovery/.ssh/authorized_keys
 id -nG cmp-discovery | grep -qw docker
 

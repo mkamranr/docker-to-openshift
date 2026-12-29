@@ -67,7 +67,7 @@ def report(ssh_server: SSHTestServer, host_key: paramiko.PKey | None = None) -> 
 def test_one_command_enrollment_registers_a_verified_server(client, admin, ssh_server):  # noqa: F811
     e = create(client, admin)
     assert e["status"] == "pending" and e["username"] == "cmp-discovery"
-    assert e["commands"]["curl"].startswith(f"curl -fsSL {URL}/api/v1/enroll/")
+    assert e["commands"]["curl"].startswith(f"curl -sSL {URL}/api/v1/enroll/")
     assert e["commands"]["curl"].endswith("| sudo bash")
     token = token_of(e)
 
@@ -94,7 +94,8 @@ def test_one_command_enrollment_registers_a_verified_server(client, admin, ssh_s
     assert d.status_code == 200, d.text
 
     # Single use: the script and the callback are gone.
-    assert client.get(f"/api/v1/enroll/{token}/script").status_code == 404
+    gone = client.get(f"/api/v1/enroll/{token}/script")
+    assert gone.status_code == 404 and "expired enrollment" in gone.text and "exit 1" in gone.text
     assert client.post(f"/api/v1/enroll/{token}/complete", json=report(ssh_server)).status_code == 404
 
 
