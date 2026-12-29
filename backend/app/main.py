@@ -91,7 +91,7 @@ async def _lifespan(app: FastAPI):
 
 def create_app(settings: Settings | None = None, *, create_schema: bool = False) -> FastAPI:
     settings = settings or get_settings()
-    app = FastAPI(title="Container Migration Platform", version="0.1.0", lifespan=_lifespan,
+    app = FastAPI(title="Container Migration Platform", version="1.0.0", lifespan=_lifespan,
                   openapi_url=f"{API_PREFIX}/openapi.json", docs_url=f"{API_PREFIX}/docs")
     app.state.settings = settings
     app.state.crypto = Crypto(settings.master_key)
