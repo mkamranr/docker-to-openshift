@@ -346,12 +346,14 @@ if [ -n "$FROM_IP" ]; then
   FROM_LIST="$FROM_IP"
   # When the platform runs on this very server, its container connects from a Docker network address,
   # not from the server's own IP: also accept the key from loopback and the local Docker networks.
-  if { ip -o addr show 2>/dev/null | awk '{print $4}' | cut -d/ -f1; hostname -I 2>/dev/null | tr ' ' '\n'; } \
-      | grep -qxF "$FROM_IP"; then
-    SUBNETS=$(docker network ls -q 2>/dev/null | while read -r net; do
+  # (grep reads all its input, not -q: an early exit would SIGPIPE the producers and fail under pipefail)
+  LOCAL_IPS=$({ ip -o addr show 2>/dev/null | awk '{print $4}' | cut -d/ -f1; hostname -I 2>/dev/null | tr ' ' '\n'; } || true)
+  if printf '%s\n' "$LOCAL_IPS" | grep -xF "$FROM_IP" >/dev/null; then
+    SUBNETS=$({ docker network ls -q 2>/dev/null | while read -r net; do
       docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' "$net" 2>/dev/null
-    done | tr ' ' '\n' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+$' | sort -u | paste -sd, -)
-    FROM_LIST="$FROM_LIST,127.0.0.1${SUBNETS:+,$SUBNETS}"
+    done | tr ' ' '\n' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+$' | sort -u | paste -sd, -; } || true)
+    [ "$FROM_IP" = "127.0.0.1" ] || FROM_LIST="$FROM_LIST,127.0.0.1"
+    FROM_LIST="$FROM_LIST${SUBNETS:+,$SUBNETS}"
     ok "the platform runs on this server: its key is also accepted from the local Docker networks"
   fi
   AUTHORIZED_KEY="from=\"$FROM_LIST\",$KEY_OPTIONS $PUBLIC_KEY"
