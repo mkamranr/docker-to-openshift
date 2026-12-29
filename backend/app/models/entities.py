@@ -228,6 +228,33 @@ class SourceServer(TimestampMixin, Base):
     last_discovery_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class ServerEnrollment(TimestampMixin, Base):
+    """One-command server enrollment: a single-use token for a script that prepares a Docker server.
+
+    The platform generates the SSH key pair (private key in the secret store). The script installs the
+    public key and reports the server's own SSH host keys, so the host key is verified, never trusted on
+    first use.
+    """
+
+    __tablename__ = "server_enrollments"
+    id: Mapped[uuid.UUID] = pk()
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
+    platform_url: Mapped[str] = mapped_column(String(500), nullable=False)
+    host_override: Mapped[str | None] = mapped_column(String(255))
+    allowed_roots: Mapped[list[str]] = mapped_column(JSON, default=list)
+    restrict_from_ip: Mapped[str | None] = mapped_column(String(64))
+    username: Mapped[str] = mapped_column(String(150), nullable=False)
+    public_key: Mapped[str] = mapped_column(Text, nullable=False)
+    key_secret_ref: Mapped[str] = mapped_column(String(100), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="pending", nullable=False)
+    message: Mapped[str | None] = mapped_column(Text)
+    server_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("source_servers.id", ondelete="SET NULL"))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class ContainerRecord(Base):
     __tablename__ = "containers"
     id: Mapped[uuid.UUID] = pk()

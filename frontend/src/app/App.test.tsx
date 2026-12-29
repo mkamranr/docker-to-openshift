@@ -55,7 +55,7 @@ describe("App", () => {
     renderApp();
     signIn("admin", "pw");
     expect(await screen.findByText("demo-migration")).toBeInTheDocument();
-    expect(screen.getByText("Source servers")).toBeInTheDocument();
+    expect(screen.getByText("Docker servers")).toBeInTheDocument();
     expect(screen.getByText("Users")).toBeInTheDocument();
     expect(calls.find((c) => c.path === "/auth/login")).toEqual({ method: "POST", path: "/auth/login", body: { username: "admin", password: "pw" } });
     // Only the session token, only in this tab's sessionStorage (survives a reload, not a closed tab).
@@ -121,7 +121,7 @@ describe("App", () => {
     renderApp();
     signIn("v", "p");
     await waitFor(() => expect(screen.getByText("No projects yet")).toBeInTheDocument());
-    expect(screen.queryByText("Source servers")).toBeNull();
+    expect(screen.queryByText("Docker servers")).toBeNull();
     expect(screen.queryByText("Users")).toBeNull();
     expect(screen.queryByRole("button", { name: "New project" })).toBeNull();
   });

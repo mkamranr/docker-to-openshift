@@ -23,7 +23,7 @@ export function ContainersTab({ projectId }: { projectId: string }) {
     <div className="space-y-4">
       <Card title="Source containers in this project" actions={can("source:write") &&
         <Button disabled={selected.size === 0} onClick={() => setCreating(true)}>Create group from {selected.size} selected</Button>}>
-        <p className="mb-3 text-xs text-slate-500">Add containers from the Source servers page. Containers are read-only observations.</p>
+        <p className="mb-3 text-xs text-slate-500">Add containers from the Docker servers page. Containers are read-only observations.</p>
         <ErrorBanner error={containers.error} />
         {containers.loading ? <Spinner /> : (
           <ContainerTable rows={containers.data ?? []} selected={selected} onToggle={toggle} />

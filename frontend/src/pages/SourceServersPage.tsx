@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { useAuth } from "../app/auth";
 import { JobProgress } from "../components/JobProgress";
 import { Badge, Button, Card, EmptyState, ErrorBanner, Icon, inputCls, Notice, PageHeader, Spinner, useAction, useLoad } from "../components/ui";
+import { AddServerDialog } from "../features/sources/AddServerDialog";
 import { RegisterServer } from "../features/sources/RegisterServer";
 import { isTerminal, submitJob } from "../services/jobs";
 import { ContainerTable } from "../features/projects/ContainersTab";
@@ -11,40 +12,48 @@ import type { DiscoveredContainer, Job, Page, Project, SourceServer } from "../s
 export function SourceServersPage() {
   const { can } = useAuth();
   const servers = useLoad(() => api.get<SourceServer[]>("/source-servers"), []);
-  const [registering, setRegistering] = useState(false);
+  const [adding, setAdding] = useState<"one-command" | "own-key" | null>(null);
+  const [removed, setRemoved] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const active = servers.data?.find((s) => s.id === activeId) ?? null;
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Docker source servers"
-        description={<>Discovery is read-only over SSH with strict host-key verification: only <code>docker version/ps/inspect/image
-          inspect</code>, <code>realpath</code> and <code>head</code> within allowed roots are run.</>}
-        actions={can("source_server:manage") && <Button onClick={() => setRegistering(true)}><Icon name="plus" />Register server</Button>} />
+      <PageHeader title="Docker servers"
+        description={<>The servers whose containers you want to migrate, including the server this platform runs on. The platform
+          connects to each one over SSH and only reads: <code>docker version/ps/inspect</code> and Compose files in the allowed directories.</>}
+        actions={can("source_server:manage") && <Button onClick={() => setAdding("one-command")}><Icon name="plus" />Add server</Button>} />
       <ErrorBanner error={servers.error} />
+      {removed && <Notice>{removed}</Notice>}
       {/* Spinner only on the first load: reloading must not unmount rows (their job progress and messages). */}
       {servers.loading && !servers.data ? <Spinner /> : servers.data?.length === 0 ? (
-        <EmptyState icon="server" title="No source servers registered"
-          action={can("source_server:manage") && <Button onClick={() => setRegistering(true)}><Icon name="plus" />Register server</Button>}>
-          Register a Docker host to discover its running containers and Compose projects. The registration dialog walks you
-          through creating the SSH account and key.
+        <EmptyState icon="server" title="No Docker servers yet"
+          action={can("source_server:manage") && <Button onClick={() => setAdding("one-command")}><Icon name="plus" />Add server</Button>}>
+          Add each server that runs containers you want to migrate. You get one command to run on the server; it connects
+          itself to the platform.
         </EmptyState>
       ) : (
         <div className="space-y-3">
           {(servers.data ?? []).map((s) => (
-            <ServerRow key={s.id} server={s} active={s.id === activeId} onSelect={() => setActiveId(s.id)} onChanged={() => void servers.reload()} />
+            <ServerRow key={s.id} server={s} active={s.id === activeId} onSelect={() => setActiveId(s.id)} onChanged={() => void servers.reload()}
+              onRemoved={(note) => { setRemoved(note); if (s.id === activeId) setActiveId(null); void servers.reload(); }} />
           ))}
         </div>
       )}
       {active && <ServerContainers key={active.id} server={active} />}
-      {registering && <RegisterServer onClose={() => setRegistering(false)} onSaved={() => { setRegistering(false); void servers.reload(); }} />}
+      {adding === "one-command" && (
+        <AddServerDialog onClose={() => setAdding(null)} onSaved={() => void servers.reload()} onAdvanced={() => setAdding("own-key")} />
+      )}
+      {adding === "own-key" && <RegisterServer onClose={() => setAdding(null)} onSaved={() => { setAdding(null); void servers.reload(); }} />}
     </div>
   );
 }
 
 interface ScanResult { key_type: string; presented_fingerprint: string; registered_fingerprint: string | null; matches_registered: boolean; note: string }
 
-function ServerRow({ server, active, onSelect, onChanged }: { server: SourceServer; active: boolean; onSelect: () => void; onChanged: () => void }) {
+function ServerRow({ server, active, onSelect, onChanged, onRemoved }: {
+  server: SourceServer; active: boolean; onSelect: () => void; onChanged: () => void; onRemoved: (note: string) => void;
+}) {
   const { can } = useAuth();
   const action = useAction();
   const [scan, setScan] = useState<ScanResult | null>(null);
@@ -88,6 +97,11 @@ function ServerRow({ server, active, onSelect, onChanged }: { server: SourceServ
     const r = await action.run(() => api.patch(`/source-servers/${server.id}`, { allowed_roots: list }));
     if (r) { setRoots(null); setMessage(`Allowed roots updated: ${list.join(", ") || "none"}.`); onChanged(); }
   };
+  const remove = async () => {
+    if (!window.confirm(`Remove ${server.name}? The platform forgets the server and deletes its SSH key.`)) return;
+    const r = await action.run(() => api.del<{ cleanup_command: string }>(`/source-servers/${server.id}`));
+    if (r) onRemoved(`${server.name} was removed. To also delete its account on the server, run there: ${r.cleanup_command}`);
+  };
   const toggleEnabled = async () => {
     const r = await action.run(() => api.patch(`/source-servers/${server.id}`, { enabled: !server.enabled }));
     if (r) onChanged();
@@ -109,6 +123,7 @@ function ServerRow({ server, active, onSelect, onChanged }: { server: SourceServ
           <Button onClick={() => void discover()} disabled={action.busy || discovering || !server.enabled}>Discover</Button>
           {manage && <Button variant="ghost" onClick={() => setRoots(server.allowed_roots.join("\n"))} disabled={action.busy || roots !== null}>Edit roots</Button>}
           {manage && <Button variant="ghost" onClick={() => void toggleEnabled()} disabled={action.busy}>{server.enabled ? "Disable" : "Enable"}</Button>}
+          {manage && <Button variant="ghost" onClick={() => void remove()} disabled={action.busy}>Remove</Button>}
           {action.busy && <Spinner />}
         </div>
       </div>

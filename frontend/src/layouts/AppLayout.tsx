@@ -110,7 +110,7 @@ export function AppLayout() {
             <>
               <Section>Migration</Section>
               <NavItem to="/migrate" icon="cube">Migrate</NavItem>
-              <NavItem to="/source-servers" icon="server">Source servers</NavItem>
+              <NavItem to="/source-servers" icon="server">Docker servers</NavItem>
             </>
           )}
           <Section>Workspace</Section>

@@ -19,7 +19,9 @@ from app.connectors.ssh import SSHError, load_private_key
 from app.core.config import Settings
 from app.core.security import Crypto
 from app.database.session import get_db
-from app.models.entities import ContainerGroup, ContainerRecord, SourceServer, User
+from app.models.entities import (
+    ContainerGroup, ContainerRecord, SecretValue, ServerEnrollment, SourceServer, User,
+)
 from app.services.discovery import (
     compose_projects,
     container_summary,
@@ -221,6 +223,27 @@ def patch_server(server_id: uuid.UUID, body: ServerPatch, db: Session = Depends(
     record(db, "source_server.update", user=user, target_type="source_server", target_id=s.id, details=details)
     db.commit()
     return server_out(s)
+
+
+@router.delete("/source-servers/{server_id}")
+def delete_server(server_id: uuid.UUID, db: Session = Depends(get_db),
+                  user: User = Depends(require(Perm.SOURCE_SERVER_MANAGE))) -> dict:
+    """Remove a server and its stored SSH key. Discovered history keeps working (references become empty)."""
+    s = _load_server(db, server_id)
+    if s.auth_secret_ref:
+        secret = db.get(SecretValue, uuid.UUID(s.auth_secret_ref))
+        if secret is not None:
+            db.delete(secret)
+    for e in db.scalars(select(ServerEnrollment).where(ServerEnrollment.server_id == s.id)):
+        e.server_id = None
+    record(db, "source_server.delete", user=user, target_type="source_server", target_id=s.id,
+           details={"name": s.name, "host": s.host, "username": s.username})
+    username = s.username
+    db.delete(s)
+    db.commit()
+    return {"status": "deleted",
+            "cleanup_command": f"sudo userdel -r {username}",
+            "note": f"To also remove the account from the server itself, run this there: sudo userdel -r {username}"}
 
 
 @router.post("/source-servers/{server_id}/host-key-scan")

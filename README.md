@@ -44,7 +44,8 @@ no internet access, so it fits air-gapped networks where SaaS tools are not an o
 
 | | |
 |---|---|
-| 🔍 **Discovers** | Connects to Docker hosts over SSH (strict host-key verification, read-only allow-listed commands) and inventories running containers, images, volumes, networks and their Compose projects. |
+| 🔌 **Connects in one command** | Add a Docker server by running one command on it. The platform creates its own per-server SSH key, and the server reports its host keys so the connection is verified without comparing fingerprints by hand. |
+| 🔍 **Discovers** | Connects to Docker servers over SSH (strict host-key verification, read-only allow-listed commands) and inventories running containers, images, volumes, networks and their Compose projects. |
 | 🧩 **Understands Compose** | Merges multi-file Compose projects with interpolation, profiles and overrides, and resolves each service's environment with full provenance: where every value came from. |
 | 🛡️ **Protects secrets** | Classifies sensitive values, masks them everywhere in the UI, encrypts them at rest and emits per-key `secretKeyRef` placeholders. Plaintext never reaches manifests, logs or reports. |
 | ✅ **Checks compatibility** | Deterministic rules flag what will break on OpenShift (root users, privileged mode, host paths, missing health checks or resources) with the exact source file. |
@@ -74,7 +75,7 @@ no internet access, so it fits air-gapped networks where SaaS tools are not an o
 
 ```mermaid
 flowchart LR
-    A[Docker hosts] -- "SSH, read-only" --> B(Discovery)
+    A[Docker servers] -- "SSH, read-only" --> B(Discovery)
     C[Compose files + .env] --> D(Application model)
     B --> D
     D --> E(Compatibility rules)
@@ -171,6 +172,7 @@ The full operator guide (upgrades, backup and restore, uninstall, troubleshootin
 |---|---|
 | HTTPS (recommended) | Put `tls.crt` and `tls.key` in `certs/` and run `./install.sh` again |
 | Different ports | Edit `CMP_UI_BIND`, `CMP_UI_TLS_BIND` or `CMP_API_BIND` in `.env`, run `./install.sh` |
+| Add Docker servers | **Docker servers → Add server**, then run the command shown on each server (including this one) |
 | Active Directory sign-in | **Settings → Active Directory**: domain controllers, domain, default role, **Test connection**, enable |
 | Roles | **Users**: change roles, deactivate accounts, add local users |
 | Image registry for generated YAML | **Settings → Image registry** |
