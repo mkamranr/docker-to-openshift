@@ -26,7 +26,7 @@ export function ProjectsPage() {
       <ErrorBanner error={error} />
       {loading ? <Spinner /> : !data?.items.length ? (
         <EmptyState title="No projects yet" action={newButton || undefined}>
-          Create a project, then upload a Compose project or discover running containers on a source server.
+          Create a project, then upload a Compose project or discover running containers on a Docker server.
         </EmptyState>
       ) : (
         <>

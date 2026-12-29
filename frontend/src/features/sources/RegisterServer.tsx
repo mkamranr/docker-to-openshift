@@ -34,7 +34,7 @@ export function detectKey(text: string): KeyCheck | null {
   return { label: kind[1], ok: true, hint: encrypted ? "Encrypted — enter the passphrase below." : undefined };
 }
 
-function Code({ children }: { children: string }) {
+export function Code({ children }: { children: string }) {
   const [copied, setCopied] = useState(false);
   const copy = () => {
     void navigator.clipboard?.writeText(children).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); });
@@ -93,7 +93,7 @@ export function SetupGuide({ user, host }: { user: string; host: string }) {
       <div className="flex-1 space-y-2 overflow-y-auto pr-1">
         {step === "account" && (
           <>
-            <P>On the <strong>source Docker host</strong>, create a dedicated account for discovery. The platform only runs
+            <P>On the <strong>Docker server</strong>, create a dedicated account for discovery. The platform only runs
               fixed read-only commands as this user.</P>
             <Code>{`sudo useradd -m -s /bin/bash ${user}\nsudo install -d -m 700 -o ${user} -g ${user} /home/${user}/.ssh`}</Code>
             <P>Use this account name as <strong>Username</strong> in the form.</P>
@@ -102,8 +102,8 @@ export function SetupGuide({ user, host }: { user: string; host: string }) {
 
         {step === "key" && (
           <>
-            <P>Create a key pair on <strong>your workstation</strong> (not on the source host). You paste the
-              <strong> private</strong> key here; the <strong>public</strong> key (<code>.pub</code>) goes to the source host.</P>
+            <P>Create a key pair on <strong>your own computer</strong> (not on the Docker server). You paste the
+              <strong> private</strong> key here; the <strong>public</strong> key (<code>.pub</code>) goes to the Docker server.</P>
             <div className="flex gap-1 rounded-md bg-slate-200/60 p-0.5 text-xs font-medium" role="tablist" aria-label="Operating system">
               {([["unix", "Linux / macOS"], ["windows", "Windows"], ["putty", "PuTTY"]] as [Os, string][]).map(([id, label]) => (
                 <button key={id} type="button" role="tab" aria-selected={os === id} onClick={() => setOs(id)}
@@ -170,7 +170,7 @@ export function SetupGuide({ user, host }: { user: string; host: string }) {
               <code> sudo tee -a /home/{user}/.ssh/authorized_keys &lt; /tmp/cmp-discovery.pub</code>.</P>
             <P><strong>Recommended:</strong> restrict the key to the platform server by prefixing its line:</P>
             <Code>{`from="<platform-server-ip>",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty ssh-ed25519 AAAA… ${user}`}</Code>
-            <P>Check from your workstation that the login works:</P>
+            <P>Check from your own computer that the login works:</P>
             <Code>{`ssh -i ${keyPath} ${user}@${host} docker version`}</Code>
           </>
         )}
@@ -260,8 +260,8 @@ export function RegisterServer({ onClose, onSaved }: { onClose: () => void; onSa
   };
 
   return (
-    <Modal title="Register Docker source server" wide onClose={onClose}
-      description="Read-only discovery over SSH with public-key authentication and strict host-key verification.">
+    <Modal title="Add a Docker server with your own SSH key" wide onClose={onClose}
+      description="Advanced: for when you manage the SSH account and key yourself. Usually “Add server” with one command is easier.">
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_25rem]">
         <form onSubmit={submit} className="space-y-6">
           <ErrorBanner error={action.error} />

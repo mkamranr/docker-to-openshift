@@ -124,10 +124,9 @@ function SelectStep({ server, onServer, selected, onSelected, onNext }: {
   if (servers.loading && !servers.data) return <Spinner />;
   if ((servers.data ?? []).length === 0) {
     return (
-      <EmptyState icon="server" title="No Docker host registered yet"
-        action={can("source_server:manage") && <Link to="/source-servers"><Button><Icon name="plus" />Register a server</Button></Link>}>
-        Register the Docker host that runs your containers (SSH, read-only). The registration dialog explains how to
-        create the account and key.
+      <EmptyState icon="server" title="No Docker servers yet"
+        action={can("source_server:manage") && <Link to="/source-servers"><Button><Icon name="plus" />Add a server</Button></Link>}>
+        Add the server that runs your containers. You get one command to run on it, and it connects itself to the platform.
       </EmptyState>
     );
   }
@@ -135,7 +134,7 @@ function SelectStep({ server, onServer, selected, onSelected, onNext }: {
     <Card title="1. Select the containers to migrate">
       <ErrorBanner error={servers.error ?? containers.error ?? action.error} />
       <div className="flex flex-wrap items-end gap-3">
-        <Field label="Docker host">
+        <Field label="Docker server">
           <select className={inputCls + " w-72"} value={server?.id ?? ""}
             onChange={(e) => onServer(servers.data?.find((s) => s.id === e.target.value) ?? null)}>
             <option value="">choose a server…</option>
@@ -158,7 +157,7 @@ function SelectStep({ server, onServer, selected, onSelected, onNext }: {
       </div>
       {job && <div className="mt-3"><JobProgress job={job} compact onFinished={onDiscovered} onRetried={setJob} /></div>}
       {server && !server.host_key_fingerprint && (
-        <Notice tone="warn">The host key of this server is not registered yet. Open <Link className="underline" to="/source-servers">Source servers</Link> → Scan host key first.</Notice>
+        <Notice tone="warn">The host key of this server is not registered yet. Open <Link className="underline" to="/source-servers">Docker servers</Link> → Scan host key first.</Notice>
       )}
       {server && (containers.loading && !containers.data ? <Spinner /> : (
         <div className="mt-3 overflow-x-auto rounded-lg border border-slate-200">

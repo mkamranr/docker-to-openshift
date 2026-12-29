@@ -97,7 +97,7 @@ describe("Migrate containers (simple flow)", () => {
 
     // Step 1: the start page is the simple flow.
     expect(await screen.findByRole("heading", { name: "Migrate containers to OpenShift" })).toBeInTheDocument();
-    fireEvent.change(await screen.findByLabelText(/^Docker host/), { target: { value: "s1" } });
+    fireEvent.change(await screen.findByLabelText(/^Docker server/), { target: { value: "s1" } });
     fireEvent.click(await screen.findByLabelText("select webapp-web-1"));
     fireEvent.click(screen.getByLabelText("select webapp-db-1"));
     expect(screen.getByText("2 container(s) selected")).toBeInTheDocument();

@@ -104,7 +104,39 @@ immediately (the user's open sessions end).
 - You cannot remove your own admin role or deactivate yourself; at least one active platform admin always remains.
 - A local account owns its user name: an AD user with the same name cannot sign in.
 
-## 8. Day-to-day
+## 8. Add your Docker servers
+
+Every server whose containers you want to migrate is added once, **including this server** if it
+runs containers too. Each server needs Docker and `openssh-server`.
+
+1. Go to **Docker servers → Add server**. Enter a name and the directories that hold the Compose
+   files (e.g. `/srv/apps`).
+2. Copy the command shown and run it **on that server**:
+
+   ```bash
+   curl -fsSL https://<platform>:8443/api/v1/enroll/<one-time-token>/script | sudo bash
+   ```
+
+3. The dialog shows **Connected** within a few seconds.
+
+The script creates the read-only account `cmp-discovery`, adds it to the `docker` group, gives it read
+access to the Compose directories and installs the platform's SSH key, which is limited to this
+platform's address when it is an IP. It then reports the server's SSH host keys. The platform only
+connects if the server presents one of those keys, so nobody needs to compare fingerprints by hand.
+The command works once and expires after 30 minutes. It is safe to run again if something needed fixing.
+
+- **The server cannot reach the platform over HTTP?** Use *Download the script*, copy the file to the
+  server and run `sudo bash enroll-<name>.sh`. It prints an enrollment code; paste it into the dialog
+  (*Server cannot reach the platform?*).
+- **The platform reaches the server by another address** (NAT, DNS name)? Enter it as *Server address*.
+- **Remove a server**: *Remove* on its row, then run `sudo userdel -r cmp-discovery` on the server.
+- **Own SSH key**: if your policy requires managing accounts and keys yourself, use
+  *Add server → Advanced: use my own SSH key*.
+
+> The `docker` group is root-equivalent on that server. The key is unique per server, stored encrypted,
+> usable only from the platform, and only fixed read-only commands are run.
+
+## 9. Day-to-day
 
 | Task | Command |
 |---|---|
@@ -149,7 +181,7 @@ Data stays in the Docker volumes; back up first.
 `./uninstall.sh` stops and removes the containers (data volumes kept). `./uninstall.sh --purge` also
 deletes the database and artifacts — irreversible.
 
-## 9. Troubleshooting
+## 10. Troubleshooting
 
 | Symptom | Fix |
 |---|---|

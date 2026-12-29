@@ -14,7 +14,8 @@ from sqlalchemy import select
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api import (
-    analysis, auth, inventory, invocations, jobs, llm, migrations, projects, quick, source_servers, sources,
+    analysis, auth, enrollment, inventory, invocations, jobs, llm, migrations, projects, quick, source_servers,
+    sources,
 )
 from app.api import settings as settings_api  # aliased: `settings` is the config object in create_app
 from app.api import directory as directory_api
@@ -150,7 +151,7 @@ def create_app(settings: Settings | None = None, *, create_schema: bool = False)
     def health() -> dict:
         return {"status": "ok"}
 
-    for module in (auth, projects, sources, invocations, inventory, source_servers, analysis, llm, jobs, migrations,
+    for module in (auth, projects, sources, invocations, inventory, enrollment, source_servers, analysis, llm, jobs, migrations,
                    quick, settings_api, directory_api):
         app.include_router(module.router, prefix=API_PREFIX)
     return app
