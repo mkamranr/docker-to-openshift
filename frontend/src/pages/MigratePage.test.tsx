@@ -48,6 +48,7 @@ const REVIEW = {
     recommendation: "use an image that runs as non-root", evidence: {}, auto_fix_allowed: false, requires_approval: true,
     status: "open", resolution_reason: null, resolved_at: null, detected: true, history: [], first_seen_at: null, last_seen_at: null }],
   blocking_findings: 1, plan_errors: [], plan_warnings: [],
+  compatibility: { score: 82, checks: 52, passed: 51, warnings: 0, blockers: 1 },
 };
 const RESULT = {
   manifest_set: { version: 1, digest: "d".repeat(64), state: "VALIDATED", files: {
@@ -58,17 +59,17 @@ const RESULT = {
     cluster: { status: "not_configured", message: "" }, resources: [] },
 };
 
-describe("Migrate containers (simple flow)", () => {
+describe("Migrate wizard", () => {
   it("derives DNS-1123 labels", () => {
     expect(toLabel("My_App  Prod")).toBe("my-app-prod");
     expect(toLabel("--webapp--")).toBe("webapp");
   });
 
-  it("selects containers, names the namespace, confirms with a reason and shows the YAML", async () => {
+  it("selects an application, analyzes, configures the target, generates, validates and exports", async () => {
     const posts: { path: string; body: unknown }[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
       const path = url.replace(/^\/api\/v1/, "").split("?")[0];
-      if (init.method === "POST" && path !== "/auth/login") posts.push({ path, body: JSON.parse(String(init.body ?? "null")) });
+      if ((init.method === "POST" || init.method === "PATCH") && path !== "/auth/login") posts.push({ path, body: JSON.parse(String(init.body ?? "null")) });
       if (path === "/auth/login") return json({ access_token: "t", token_type: "bearer", expires_at: "2027-01-01T00:00:00Z" });
       if (path === "/auth/me") return json({ id: "u1", username: "admin", display_name: null, role: "platform_admin", is_active: true });
       if (path === "/source-servers") return json([SERVER]);
@@ -77,6 +78,9 @@ describe("Migrate containers (simple flow)", () => {
       if (path === "/source-servers/s1/containers") return json(CONTAINERS);
       if (path === "/quick-migrations") return json(REVIEW, 201);
       if (path === "/quick-migrations/m1/generate") return json(RESULT);
+      if (path === "/quick-migrations/m1/target") {
+        return json({ ...REVIEW, services: REVIEW.services.map((x) => (x.name === "web" ? { ...x, access: "loadbalancer" } : x)) });
+      }
       if (path === "/migrations/m1") return json(MIGRATION);
       if (path === "/migrations/m1/manifests") {
         return json([{ id: "ms1", version: 1, digest: "d".repeat(64), snapshot_version: 1, plan_revision: 1, warnings: [],
@@ -90,71 +94,82 @@ describe("Migrate containers (simple flow)", () => {
       return json({ error: { code: "not_found", message: path } }, 404);
     }));
 
-    render(<MemoryRouter initialEntries={["/"]}><AuthProvider><App /></AuthProvider></MemoryRouter>);
+    render(<MemoryRouter initialEntries={["/migrate"]}><AuthProvider><App /></AuthProvider></MemoryRouter>);
     fireEvent.change(screen.getByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "pw" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
-    // Step 1: the start page is the simple flow.
-    expect(await screen.findByRole("heading", { name: "Migrate containers to OpenShift" })).toBeInTheDocument();
-    fireEvent.change(await screen.findByLabelText(/^Docker server/), { target: { value: "s1" } });
-    fireEvent.click(await screen.findByLabelText("select webapp-web-1"));
-    fireEvent.click(screen.getByLabelText("select webapp-db-1"));
+    // 1. Select source: the only server is preselected; picking the Compose application ticks its containers.
+    expect(await screen.findByRole("heading", { name: "New migration" })).toBeInTheDocument();
+    const app = await screen.findByLabelText(/^Compose application/) as HTMLSelectElement;
+    await waitFor(() => expect(within(app).getByRole("option", { name: "webapp (2 containers)" })).toBeInTheDocument());
+    expect(within(app).getByRole("option", { name: "metrics" })).toBeInTheDocument();
+    fireEvent.change(app, { target: { value: "p:webapp" } });
+    expect((screen.getByLabelText("select webapp-web-1") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText("select webapp-db-1") as HTMLInputElement).checked).toBe(true);
     expect(screen.getByText("2 container(s) selected")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-
-    // Step 2: namespace suggested from the Compose project; invalid names are refused.
-    const ns = screen.getByLabelText(/^OpenShift namespace/) as HTMLInputElement;
+    const ns = screen.getByLabelText(/^Target OpenShift namespace/) as HTMLInputElement;
     expect(ns.value).toBe("webapp");
+    const analyze = screen.getByRole("button", { name: /Analyze compatibility/ });
     fireEvent.change(ns, { target: { value: "WEBAPP_test" } });
-    expect(screen.getByRole("button", { name: "Review" })).toBeDisabled();
+    expect(analyze).toBeDisabled();
     fireEvent.change(ns, { target: { value: "webapp-test" } });
-    // The image registry is the administrator's setting (shown, not chosen here).
+    fireEvent.click(analyze);
+
+    // 2. Analyze: score, counts and findings.
+    expect(await screen.findByRole("heading", { name: "2. Compatibility analysis" })).toBeInTheDocument();
+    expect(posts[0]).toEqual({ path: "/quick-migrations", body: {
+      source_server_id: "s1", container_ids: ["c1", "c2"], name: "webapp", target_namespace: "webapp-test", external_access: "route" } });
+    expect(screen.getByRole("img", { name: "Compatibility score: 82 out of 100" })).toBeInTheDocument();
+    expect(screen.getByText("Needs attention")).toBeInTheDocument();
+    expect(screen.getByText("Runs as root")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Configure target/ }));
+
+    // 3. Configure target: the registry is the administrator's setting; MetalLB with a fixed IP.
     expect(await screen.findByText("mirror.local:5000/webapp-test/<name>:<tag>")).toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: /^Images/ })).toBeNull();
-    // External access, as in a hand-written file: MetalLB with a fixed IP.
+    expect(screen.getByText("waits for db:5432")).toBeInTheDocument();
+    expect(screen.getByText(/2 secret value\(s\) are never written to the YAML/)).toBeInTheDocument();
+    const cont = screen.getByRole("button", { name: /^Continue/ });
     fireEvent.change(screen.getByLabelText(/^External access/), { target: { value: "loadbalancer" } });
     fireEvent.change(screen.getByLabelText(/^MetalLB IP/), { target: { value: "10.0.0.300" } });
-    expect(screen.getByRole("button", { name: "Review" })).toBeDisabled();
+    expect(cont).toBeDisabled();
     fireEvent.change(screen.getByLabelText(/^MetalLB IP/), { target: { value: "10.0.0.50" } });
-    // The app's published port is reached on port 80 of the external IP by default.
     const lbPort = screen.getByLabelText(/^Port on the external IP/) as HTMLInputElement;
     expect(lbPort.value).toBe("80");
     fireEvent.change(lbPort, { target: { value: "99999" } });
-    expect(screen.getByRole("button", { name: "Review" })).toBeDisabled();
+    expect(cont).toBeDisabled();
     fireEvent.change(lbPort, { target: { value: "80" } });
-    fireEvent.click(screen.getByRole("button", { name: "Review" }));
-
-    // Step 3: review; a high finding needs a reason before confirming.
-    expect(await screen.findByText(/3\. Review — namespace webapp-test/)).toBeInTheDocument();
-    expect(posts[0]).toEqual({ path: "/quick-migrations", body: {
-      source_server_id: "s1", container_ids: ["c1", "c2"], name: "webapp", target_namespace: "webapp-test",
-      external_access: "loadbalancer", load_balancer_ip: "10.0.0.50", load_balancer_port: 80 } });
-    expect(screen.getByText("waits for db:5432")).toBeInTheDocument();
-    expect(screen.getByText("Runs as root")).toBeInTheDocument();
-    expect(screen.getByText(/2 secret value\(s\) are never written to the YAML/)).toBeInTheDocument();
-    const confirm = screen.getByRole("button", { name: /Confirm and generate YAML/ });
-    expect(confirm).toBeDisabled();
-    fireEvent.change(screen.getByLabelText(/^Reason for accepting/), { target: { value: "test namespace, reviewed" } });
-    // PVC sizes can be changed before generating; an invalid size blocks the confirmation.
+    // PVC sizes can be changed; an invalid size blocks continuing.
     const size = screen.getByLabelText("size of db-data") as HTMLInputElement;
     expect(size.value).toBe("10Gi");
     fireEvent.change(size, { target: { value: "lots" } });
-    expect(confirm).toBeDisabled();
+    expect(cont).toBeDisabled();
     fireEvent.change(size, { target: { value: "20Gi" } });
-    expect(confirm).toBeEnabled();
-    fireEvent.click(confirm);
+    fireEvent.click(cont);
 
-    // Step 4: result with validation status and the YAML viewer.
-    expect(await screen.findByText(/4\. OpenShift YAML for namespace webapp-test/)).toBeInTheDocument();
-    expect(posts[1]).toEqual({ path: "/quick-migrations/m1/generate", body: { accept_reason: "test namespace, reviewed",
+    // 4. Generate: the new target was saved; a high finding needs a reason.
+    expect(await screen.findByRole("heading", { name: "4. Generate manifests" })).toBeInTheDocument();
+    expect(posts[1]).toEqual({ path: "/quick-migrations/m1/target", body: {
+      external_access: "loadbalancer", load_balancer_ip: "10.0.0.50", load_balancer_port: 80 } });
+    expect(screen.getByText("LoadBalancer 10.0.0.50 : 80")).toBeInTheDocument();
+    const generate = screen.getByRole("button", { name: /Generate manifests/ });
+    expect(generate).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/^Reason for accepting/), { target: { value: "test namespace, reviewed" } });
+    fireEvent.click(generate);
+
+    // 5. Validate.
+    expect(await screen.findByRole("heading", { name: "5. Validate" })).toBeInTheDocument();
+    expect(posts[2]).toEqual({ path: "/quick-migrations/m1/generate", body: { accept_reason: "test namespace, reviewed",
       sizes: { "db-data": "20Gi" } } });
     expect(screen.getByText("validation passed")).toBeInTheDocument();
-    // The YAML files themselves can be downloaded: the applyable file first, then the Secret template.
+    await waitFor(() => expect(screen.getAllByText(/web-deployment\.yaml/).length).toBeGreaterThan(0));
+    fireEvent.click(screen.getByRole("button", { name: /^Export/ }));
+
+    // 6. Export: the YAML files themselves, the applyable file first, then the Secret template.
+    expect(await screen.findByRole("heading", { name: "6. Export" })).toBeInTheDocument();
     const fileButtons = within(screen.getByRole("group", { name: "YAML files" })).getAllByRole("button")
       .map((b) => b.textContent);
     expect(fileButtons).toEqual(["webapp.yaml", "webapp-secret.yaml"]);
-    await waitFor(() => expect(screen.getAllByText(/web-deployment\.yaml/).length).toBeGreaterThan(0));
     expect(within(screen.getByRole("navigation", { name: "Main" })).getByText("Workspace")).toBeInTheDocument();
   });
 });

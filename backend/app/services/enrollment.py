@@ -34,7 +34,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.connectors.docker_source import SourceError
-from app.connectors.ssh import SSHError
+from app.connectors.ssh import SSHAuthError, SSHError
 from app.core.config import Settings
 from app.core.security import Crypto
 from app.models.entities import ServerEnrollment, SourceServer
@@ -149,15 +149,14 @@ def enrollment_out(e: ServerEnrollment) -> dict[str, Any]:
 
 # ----------------------------------------------------------------------- script
 def render_script(e: ServerEnrollment, token: str) -> str:
-    options = "no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty"
-    if e.restrict_from_ip:
-        options = f'from="{e.restrict_from_ip}",{options}'
     values = {
         "PLATFORM_URL": e.platform_url,
         "TOKEN": token,
         "SERVER_NAME": e.name,
         "USER_NAME": e.username,
-        "AUTHORIZED_KEY": f"{options} {e.public_key}",
+        "KEY_OPTIONS": "no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty",
+        "PUBLIC_KEY": e.public_key,
+        "FROM_IP": e.restrict_from_ip or "",
         "KEY_COMMENT": KEY_COMMENT,
     }
     script = SCRIPT_TEMPLATE
@@ -243,6 +242,13 @@ def complete(db: Session, crypto: Crypto, settings: Settings, e: ServerEnrollmen
     try:
         with connector_factory(server, SecretStore(db, crypto, None), settings) as conn:
             version = conn.docker_version()
+    except SSHAuthError as exc:
+        hint = (f" The key only accepts logins from {e.restrict_from_ip}; if the platform reaches this server from "
+                "another address (NAT, or a container network when the platform runs on this server), add the "
+                "server again without the 'only accept from' option." if e.restrict_from_ip else
+                " Check that sshd allows public-key logins for this account (AllowUsers/AllowGroups, "
+                "AuthorizedKeysFile) and look at the sshd log on the server.")
+        raise fail(502, exc.code, f"SSH to {host}:{report.ssh_port} as {e.username} was refused: {exc}.{hint}") from exc
     except (SSHError, SourceError, ValueError) as exc:
         raise fail(502, getattr(exc, "code", "test_failed"),
                    f"SSH to {host}:{report.ssh_port} as {e.username} failed: {exc}") from exc
@@ -274,7 +280,9 @@ PLATFORM_URL=@@PLATFORM_URL@@
 TOKEN=@@TOKEN@@
 SERVER_NAME=@@SERVER_NAME@@
 USER_NAME=@@USER_NAME@@
-AUTHORIZED_KEY=@@AUTHORIZED_KEY@@
+KEY_OPTIONS=@@KEY_OPTIONS@@
+PUBLIC_KEY=@@PUBLIC_KEY@@
+FROM_IP=@@FROM_IP@@
 KEY_COMMENT=@@KEY_COMMENT@@
 ROOTS=(@@ROOTS@@)
 
@@ -334,6 +342,22 @@ AUTH_FILE="$SSH_DIR/authorized_keys"
 install -d -m 700 -o "$USER_NAME" -g "$GROUP_NAME" "$SSH_DIR"
 touch "$AUTH_FILE"
 TMP_FILE=$(mktemp)
+if [ -n "$FROM_IP" ]; then
+  FROM_LIST="$FROM_IP"
+  # When the platform runs on this very server, its container connects from a Docker network address,
+  # not from the server's own IP: also accept the key from loopback and the local Docker networks.
+  if { ip -o addr show 2>/dev/null | awk '{print $4}' | cut -d/ -f1; hostname -I 2>/dev/null | tr ' ' '\n'; } \
+      | grep -qxF "$FROM_IP"; then
+    SUBNETS=$(docker network ls -q 2>/dev/null | while read -r net; do
+      docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' "$net" 2>/dev/null
+    done | tr ' ' '\n' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+$' | sort -u | paste -sd, -)
+    FROM_LIST="$FROM_LIST,127.0.0.1${SUBNETS:+,$SUBNETS}"
+    ok "the platform runs on this server: its key is also accepted from the local Docker networks"
+  fi
+  AUTHORIZED_KEY="from=\"$FROM_LIST\",$KEY_OPTIONS $PUBLIC_KEY"
+else
+  AUTHORIZED_KEY="$KEY_OPTIONS $PUBLIC_KEY"
+fi
 grep -v " $KEY_COMMENT\$" "$AUTH_FILE" > "$TMP_FILE" || true
 printf '%s\n' "$AUTHORIZED_KEY" >> "$TMP_FILE"
 install -m 600 -o "$USER_NAME" -g "$GROUP_NAME" "$TMP_FILE" "$AUTH_FILE"

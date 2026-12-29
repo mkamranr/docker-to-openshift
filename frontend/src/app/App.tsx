@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { AppLayout } from "../layouts/AppLayout";
 import { AdminSettingsPage } from "../pages/AdminSettingsPage";
 import { AdminUsersPage } from "../pages/AdminUsersPage";
+import { DashboardPage } from "../pages/DashboardPage";
 import { LlmSettingsPage } from "../pages/LlmSettingsPage";
 import { LoginPage } from "../pages/LoginPage";
 import { MigratePage } from "../pages/MigratePage";
@@ -16,7 +17,7 @@ export function App() {
   return (
     <Routes>
       <Route element={<AppLayout />}>
-        <Route index element={<Navigate to="/migrate" replace />} />
+        <Route index element={<DashboardPage />} />
         <Route path="/migrate" element={<MigratePage />} />
         <Route path="/projects" element={<ProjectsPage />} />
         <Route path="/projects/:projectId" element={<ProjectPage />} />
@@ -24,7 +25,7 @@ export function App() {
         <Route path="/admin/users" element={<AdminUsersPage />} />
         <Route path="/admin/llm" element={<LlmSettingsPage />} />
         <Route path="/admin/settings" element={<AdminSettingsPage />} />
-        <Route path="*" element={<Navigate to="/migrate" replace />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
   );

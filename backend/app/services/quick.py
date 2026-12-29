@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from app.core.security import Crypto
 from app.migration import state as sm
 from app.adm.schema import ApplicationModel
-from app.analysis.rules import _DATA_DIRS, _repo_name
+from app.analysis.rules import RULES, _DATA_DIRS, _repo_name
 from app.migration.k8s import dns_label
 from app.migration.plan import MigrationPlan, Note, Probe, RoutePlan, ServicePlan, WaitFor, validate_plan
 from app.migration.planner import build_plan
@@ -319,6 +319,31 @@ def _open_findings(db: Session, m: Migration) -> list[MigrationFinding]:
     return sorted(rows, key=lambda f: (order.get(f.severity, 9), f.component or "", f.rule_id))
 
 
+def compatibility_summary(findings: list[MigrationFinding], services: int) -> dict[str, int]:
+    """Score for the wizard: every rule checked on every service; a (rule, service) pair with an open finding
+    fails. Blockers (critical/high) also cost 10 points each, so a high pass rate cannot hide them."""
+    checks = len(RULES) * max(1, services)
+    failed = {(f.rule_id, f.component) for f in findings}
+    blockers = sum(1 for f in findings if f.severity in msvc.BLOCKING_SEVERITIES)
+    warnings = sum(1 for f in findings if f.severity in ("medium", "low"))
+    passed = max(0, checks - len(failed))
+    score = max(0, round(100 * passed / checks) - 10 * blockers)
+    return {"score": score, "checks": checks, "passed": passed, "warnings": warnings, "blockers": blockers}
+
+
+def reconfigure(db: Session, m: Migration, user: User, *, image_registry: str, external_access: str,
+                load_balancer_ip: str | None, load_balancer_port: int) -> None:
+    """Change the target settings after the analysis (wizard step 3) by rebuilding the simple plan."""
+    if m.state not in sm.PLANNING:
+        raise QuickError(409, "invalid_state", f"the migration is {m.state} and can no longer be changed")
+    _, model = msvc._model(db, m)
+    namespace = m.target_namespace or m.name
+    plan = simple_plan(build_plan(model, namespace=namespace, app_name=m.name), model, image_registry=image_registry,
+                       external_access=external_access, load_balancer_ip=load_balancer_ip,
+                       load_balancer_port=load_balancer_port)
+    msvc._store_plan(db, m, plan, user, reason="target settings changed in the Migrate wizard")
+
+
 def review(db: Session, m: Migration) -> dict[str, Any]:
     """Everything the confirmation screen shows. Secret variables are listed by name only."""
     snap, model = msvc._model(db, m)
@@ -356,6 +381,7 @@ def review(db: Session, m: Migration) -> dict[str, Any]:
     return {
         "migration": msvc.migration_out(db, m), "project_id": str(m.project_id), "namespace": plan.namespace,
         "services": services, "findings": [finding_out(f) for f in findings], "blocking_findings": len(blocking),
+        "compatibility": compatibility_summary(findings, len(model.services)),
         "plan_errors": check["errors"], "plan_warnings": check["warnings"],
     }
 
