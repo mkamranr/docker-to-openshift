@@ -79,7 +79,7 @@ def _apply_args(files: dict[str, str]) -> str:
         meta = json.loads(files.get("migration-metadata.json") or "{}")
     except ValueError:
         meta = {}
-    if meta.get("layout") == "single":
+    if meta.get("layout") in ("single", "steps"):
         return " ".join(f"-f {shlex.quote(a)}" for a in meta.get("apply") or [])
     return "-k openshift"
 
@@ -204,8 +204,20 @@ def _scripts(p: PackageInput, namespace: str, app: str) -> dict[str, str]:
     }
 
 
+def _step_files(files: dict[str, str]) -> list[tuple[str, str]]:
+    """[(file name, step title)] of the numbered step layout, in order (empty for the other layouts)."""
+    out = []
+    for path in sorted(files):
+        name = path.removeprefix("openshift/")
+        if path.startswith("openshift/") and "/" not in name and name[:2].isdigit() and name.endswith(".yaml"):
+            first = files[path].split("\n", 1)[0].removeprefix("# ")
+            out.append((name, first.split(": ", 1)[1] if first.startswith("Step ") and ": " in first else ""))
+    return out
+
+
 def _readme(p: PackageInput, namespace: str, secrets: list[tuple[str, str]]) -> str:
     single = _apply_args(p.files) != "-k openshift"
+    steps = _step_files(p.files)
     v = p.validation.get("summary", {})
     approval = p.approval or {}
     approved = approval.get("decision") == "approved" and approval.get("digest") == p.manifest_digest
@@ -226,6 +238,9 @@ def _readme(p: PackageInput, namespace: str, secrets: list[tuple[str, str]]) -> 
         "| Path | Purpose |",
         "|---|---|",
     ] + ([
+        "| `openshift/NN-*.yaml` | Numbered manifests, one per deployment step: apply them in order; each file's "
+        "header has the exact command |",
+    ] if steps else [
         f"| `openshift/` | Manifests: `{_apply_args(p.files)}` deploys everything; read the header comments first |",
         "| `openshift/*-secret.yaml` | Secret template with `__CMP_PLACEHOLDER__` values (create the Secret once) |",
     ] if single else [
@@ -241,6 +256,18 @@ def _readme(p: PackageInput, namespace: str, secrets: list[tuple[str, str]]) -> 
         "",
         "Raw Compose and `.env` files are intentionally not included: they may contain inline credentials.",
         "",
+    ] + ([
+        "## Step by step",
+        "",
+        "Apply the files in `openshift/` in order; the header of each file has the command and what to check "
+        "before the next step.",
+        "",
+    ] + [f"{i}. `{name}`: {title}" for i, (name, title) in enumerate(steps, 1)] + [
+        "",
+        "The scripts below do the same unattended for the files that need no manual input "
+        "(namespace, Secret and code copy stay manual).",
+        "",
+    ] if steps else []) + [
         "## Deploy",
         "",
         "```bash",

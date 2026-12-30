@@ -6,6 +6,8 @@ Reference: a hand-written OpenShift file for the same app (one webapp.yaml + a c
 
 from __future__ import annotations
 
+import json
+
 import yaml
 
 from app.adm.runtime import parse_container_inspect, parse_image_inspect
@@ -72,7 +74,7 @@ IMAGES = [
 
 
 def _render(external_access: str = "loadbalancer", load_balancer_ip: str | None = None, load_balancer_port: int = 80,
-            containers_raw: list[dict] | None = None):
+            containers_raw: list[dict] | None = None, layout: str = "single"):
     store: dict[str, str] = {}
 
     def put(scope: str, value: str) -> str:
@@ -91,7 +93,7 @@ def _render(external_access: str = "loadbalancer", load_balancer_ip: str | None 
                                 fingerprint_key=KEY)
     plan = simple_plan(build_plan(model, namespace="webapp", app_name="webapp"), model, image_registry="internal",
                        external_access=external_access, load_balancer_ip=load_balancer_ip,
-                       load_balancer_port=load_balancer_port)
+                       load_balancer_port=load_balancer_port, layout=layout)
     env = {name: [EnvEntry(name=v.name, target="secret") if v.is_sensitive else
                   EnvEntry(name=v.name, target="configmap", value=v.definitions[0].resolved_value,
                            unresolved=v.definitions[0].resolved_value is None)
@@ -247,3 +249,87 @@ def test_init_container_must_be_restricted():
     report = validate_manifests(files, namespace="webapp")
     assert not report["passed"]
     assert any(i["rule"] == "SEC_PRIVILEGED" and "wait-for-db" in i["message"] for i in report["security"]["issues"])
+
+
+# ------------------------------------------------------------------ step-by-step layout (wizard default)
+STEP_FILES = ["01-namespace.yaml", "02-pvc.yaml", "03-secret.yaml", "04-db.yaml", "05-db-service.yaml",
+              "06-code-loader.yaml", "07-deployment.yaml", "08-app-service.yaml"]
+
+
+def _objects(text: str) -> list[tuple[str, str]]:
+    return [(d["kind"], d["metadata"]["name"]) for d in yaml.safe_load_all(text) if d]
+
+
+def test_step_layout_splits_the_manual_procedure_into_numbered_files():
+    _, plan, result = _render(layout="steps")
+    files = result.files
+    assert plan.layout == "steps" and plan.services["db"].tier == "database" and plan.services["app"].tier == "app"
+    assert sorted(files) == ["migration-metadata.json"] + [f"openshift/{f}" for f in STEP_FILES]
+    every = "".join(files.values())
+    for secret in (DB_PW, SESSION, ADMIN_PW):
+        assert secret not in every
+    for i, name in enumerate(STEP_FILES, 1):
+        text = files[f"openshift/{name}"]
+        assert text.startswith(f"# Step {i} of {len(STEP_FILES)}: "), name
+        assert ("# Next: " in text) == (i < len(STEP_FILES))
+        if i < len(STEP_FILES):
+            assert f"# Next: {STEP_FILES[i]}" in text
+
+    f = {name: files[f"openshift/{name}"] for name in STEP_FILES}
+    assert _objects(f["01-namespace.yaml"]) == [("Namespace", "webapp")]
+    assert "podman tag postgres:16 $REG/webapp/postgres:16" in f["01-namespace.yaml"]
+    assert "oc new-project webapp" in f["01-namespace.yaml"]
+    assert sorted(_objects(f["02-pvc.yaml"])) == [("PersistentVolumeClaim", c) for c in ("app-code", "app-data", "db-data")]
+    assert _objects(f["03-secret.yaml"]) == [("Secret", "webapp-env")] and PLACEHOLDER in f["03-secret.yaml"]
+    assert _objects(f["04-db.yaml"]) == [("ServiceAccount", "webapp-db"), ("Deployment", "db")]
+    assert "oc adm policy add-scc-to-user anyuid -z webapp-db -n webapp" in f["04-db.yaml"]
+    assert "oc rollout status deployment/db -n webapp" in f["04-db.yaml"]
+    assert _objects(f["05-db-service.yaml"]) == [("Service", "db")]
+    loader = f["06-code-loader.yaml"]
+    assert _objects(loader) == [("Pod", "code-loader")]
+    assert "oc rsync /opt/webapp/app/ code-loader:/code/app-code/" in loader
+    assert loader.index("oc rsync") < loader.index("oc delete pod code-loader -n webapp")
+    assert _objects(f["07-deployment.yaml"]) == [("Deployment", "app")]
+    assert _objects(f["08-app-service.yaml"]) == [("Service", "app")]
+    assert "CHANGE_ME_METALLB_IP" in f["08-app-service.yaml"].split("---")[0]  # header tells to replace it
+
+    meta = json.loads(files["migration-metadata.json"])
+    assert meta["layout"] == "steps"
+    assert meta["apply"] == [f"openshift/{n}" for n in ("02-pvc.yaml", "04-db.yaml", "05-db-service.yaml",
+                                                        "07-deployment.yaml", "08-app-service.yaml")]
+    report = validate_manifests(files, namespace="webapp")
+    assert report["passed"], report["summary"]
+    assert not [i for i in report["schema"]["issues"] if i["rule"].startswith(("KUSTOMIZE", "SCHEMA_YAML"))]
+    assert _render(layout="steps")[2].digest == result.digest  # deterministic
+
+
+def test_step_layout_leaves_out_empty_steps_and_keeps_numbers_consecutive():
+    _, plan, _ = _render(layout="steps", external_access="route")
+    plan.services["db"].include = False
+    plan.services["app"].storage = []
+    plan.services["app"].wait_for = []
+    files = render(plan, {}, {}).files
+    assert sorted(files) == ["migration-metadata.json", "openshift/01-namespace.yaml", "openshift/02-deployment.yaml",
+                             "openshift/03-app-service.yaml"]
+    assert files["openshift/03-app-service.yaml"].startswith("# Step 3 of 3: expose the application")
+    assert ("Route", "app") in _objects(files["openshift/03-app-service.yaml"])
+
+
+def test_step_layout_package_lists_the_steps_and_applies_them_in_order():
+    from app.migration.package import build_package
+
+    from .test_validation_package import _members, _package_input
+
+    _, _, result = _render(layout="steps")
+    blob, _, names = build_package(_package_input(files=result.files, manifest_digest=result.digest,
+                                                  validation=validate_manifests(result.files, namespace="webapp")))
+    members = _members(blob)
+    root = "migration-package-legacy-v1"
+    readme = members[f"{root}/README.md"][1]
+    assert "## Step by step" in readme
+    assert "1. `01-namespace.yaml`: create the namespace" in readme
+    assert "6. `06-code-loader.yaml`: copy the application code" in readme
+    deploy = members[f"{root}/scripts/04-deploy.sh"][1]
+    assert ('apply -f openshift/02-pvc.yaml -f openshift/04-db.yaml -f openshift/05-db-service.yaml '
+            '-f openshift/07-deployment.yaml -f openshift/08-app-service.yaml') in deploy
+    assert "openshift/kustomization.yaml" not in names

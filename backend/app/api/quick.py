@@ -34,6 +34,8 @@ class TargetIn(BaseModel):
     external_access: Literal["route", "loadbalancer", "none"] = "route"
     load_balancer_ip: str | None = Field(default=None, max_length=15)
     load_balancer_port: int = Field(default=80, ge=1, le=65535)  # external port of the main published port
+    # steps: numbered files in deployment order (01-namespace, 02-pvc, ...); single: one file to `oc apply -f`
+    layout: Literal["steps", "single"] = "steps"
 
     @field_validator("load_balancer_ip")
     @classmethod
@@ -97,7 +99,7 @@ def start_quick(body: QuickIn, db: Session = Depends(get_db), crypto: Crypto = D
               target_architecture=settings.target_architecture,
               image_registry=platform_settings(db).image_registry,
               external_access=body.external_access, load_balancer_ip=body.load_balancer_ip,
-              load_balancer_port=body.load_balancer_port)
+              load_balancer_port=body.load_balancer_port, layout=body.layout)
     review = _call(quick.review, db, m)
     record(db, "quick_migration.start", user=user, project_id=m.project_id, target_type="migration", target_id=m.id,
            details={"source_server": server.name, "containers": [s["container"] for s in review["services"]],
@@ -119,7 +121,7 @@ def update_target(migration_id: uuid.UUID, body: TargetIn, db: Session = Depends
     m = _load(db, user, migration_id, Perm.PROJECT_WRITE)
     _call(quick.reconfigure, db, m, user, image_registry=platform_settings(db).image_registry,
           external_access=body.external_access, load_balancer_ip=body.load_balancer_ip,
-          load_balancer_port=body.load_balancer_port)
+          load_balancer_port=body.load_balancer_port, layout=body.layout)
     record(db, "quick_migration.target", user=user, project_id=m.project_id, target_type="migration", target_id=m.id,
            details=body.model_dump())
     db.commit()

@@ -122,11 +122,12 @@ def _probes(sp: ServicePlan, is_db: bool) -> None:
 
 
 def simple_plan(plan: MigrationPlan, model: ApplicationModel, *, image_registry: str, external_access: str,
-                load_balancer_ip: str | None, load_balancer_port: int = 80) -> MigrationPlan:
-    """Shape the default plan like a hand-written OpenShift file: one file, Deployments, Docker volume names,
+                load_balancer_ip: str | None, load_balancer_port: int = 80, layout: str = "steps") -> MigrationPlan:
+    """Shape the default plan like hand-written OpenShift files (numbered step files, or one file), Deployments,
+    Docker volume names,
     images from the chosen registry, anyuid only for images that must start as root, chosen external access,
     liveness probes, init containers for compose `depends_on`, and default PVC sizes."""
-    plan.layout = "single"
+    plan.layout = "single" if layout == "single" else "steps"
     lb_port_used = False
     sizes: dict[str, str] = {}
     projects = {c.name: c.compose_project for c in model.containers}
@@ -157,6 +158,7 @@ def simple_plan(plan: MigrationPlan, model: ApplicationModel, *, image_registry:
         repo = _repo_name(sp.source_image)
         is_db = any(repo.startswith(k) for k in _DATA_DIRS)
         sp.notes = [n for n in sp.notes if n.field not in ("kind", "route")]
+        sp.tier = "database" if is_db else "app"
         if sp.kind == "StatefulSet":
             sp.kind = "Deployment"
         if sp.kind == "Deployment" and is_db:
@@ -275,7 +277,7 @@ def _dependencies(plan: MigrationPlan, model: ApplicationModel) -> None:
 def start(db: Session, user: User, *, server: SourceServer, container_ids: list[uuid.UUID], name: str,
           namespace: str, crypto: Crypto, artifacts: ArtifactStore, target_architecture: str,
           image_registry: str = "internal", external_access: str = "route",
-          load_balancer_ip: str | None = None, load_balancer_port: int = 80) -> Migration:
+          load_balancer_ip: str | None = None, load_balancer_port: int = 80, layout: str = "steps") -> Migration:
     """Create the project, runtime model, analysis and migration for the selected discovered containers."""
     wanted = list(dict.fromkeys(container_ids))
     found = {r.id: r for r in db.scalars(select(ContainerRecord).where(
@@ -306,7 +308,7 @@ def start(db: Session, user: User, *, server: SourceServer, container_ids: list[
     _, model = msvc._model(db, m)
     plan = simple_plan(build_plan(model, namespace=namespace, app_name=name), model, image_registry=image_registry,
                        external_access=external_access, load_balancer_ip=load_balancer_ip,
-                       load_balancer_port=load_balancer_port)
+                       load_balancer_port=load_balancer_port, layout=layout)
     msvc._store_plan(db, m, plan, user, reason="simple flow plan")
     return m
 
@@ -332,7 +334,7 @@ def compatibility_summary(findings: list[MigrationFinding], services: int) -> di
 
 
 def reconfigure(db: Session, m: Migration, user: User, *, image_registry: str, external_access: str,
-                load_balancer_ip: str | None, load_balancer_port: int) -> None:
+                load_balancer_ip: str | None, load_balancer_port: int, layout: str = "steps") -> None:
     """Change the target settings after the analysis (wizard step 3) by rebuilding the simple plan."""
     if m.state not in sm.PLANNING:
         raise QuickError(409, "invalid_state", f"the migration is {m.state} and can no longer be changed")
@@ -340,7 +342,7 @@ def reconfigure(db: Session, m: Migration, user: User, *, image_registry: str, e
     namespace = m.target_namespace or m.name
     plan = simple_plan(build_plan(model, namespace=namespace, app_name=m.name), model, image_registry=image_registry,
                        external_access=external_access, load_balancer_ip=load_balancer_ip,
-                       load_balancer_port=load_balancer_port)
+                       load_balancer_port=load_balancer_port, layout=layout)
     msvc._store_plan(db, m, plan, user, reason="target settings changed in the Migrate wizard")
 
 
@@ -380,6 +382,7 @@ def review(db: Session, m: Migration) -> dict[str, Any]:
     blocking = [f for f in findings if f.severity in msvc.BLOCKING_SEVERITIES]
     return {
         "migration": msvc.migration_out(db, m), "project_id": str(m.project_id), "namespace": plan.namespace,
+        "layout": plan.layout,
         "services": services, "findings": [finding_out(f) for f in findings], "blocking_findings": len(blocking),
         "compatibility": compatibility_summary(findings, len(model.services)),
         "plan_errors": check["errors"], "plan_warnings": check["warnings"],

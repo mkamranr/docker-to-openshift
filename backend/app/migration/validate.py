@@ -94,7 +94,7 @@ def _pod_spec(r: _Res) -> dict[str, Any] | None:
         return _get(spec, "template", "spec")
     if r.kind == "CronJob":
         return _get(spec, "jobTemplate", "spec", "template", "spec")
-    if r.kind == "Pod":  # helper pods (e.g. the code loader of the single-file layout)
+    if r.kind == "Pod":  # helper pods (e.g. the code loader of the single-file and step layouts)
         return spec if isinstance(spec, dict) else None
     return None
 
@@ -359,7 +359,7 @@ def _references(resources: list[_Res], kustomization: dict[str, Any] | None, fil
                     if ref and ref not in by_kind.get(kind, {}):
                         out.add("info", "REF_EXTERNAL", w.file, w.kind, w.name,
                                 f"`{_get(e, 'name')}` reads existing {kind} `{ref}`; it must exist in the namespace")
-    if single:  # one `oc apply -f <app>.yaml`; the Secret template and loader pod are applied separately
+    if single:  # `oc apply -f` of multi-document files; the Secret template and loader pod are applied separately
         return
     if kustomization is None:
         out.add("error", "KUSTOMIZE_MISSING", "openshift/kustomization.yaml", None, None, "kustomization.yaml missing")
@@ -538,7 +538,7 @@ def validate_manifests(files: dict[str, str], *, namespace: str, kubeconform: di
     resources: list[_Res] = []
     kustomization: dict[str, Any] | None = None
     try:
-        single = json.loads(files.get("migration-metadata.json") or "{}").get("layout") == "single"
+        single = json.loads(files.get("migration-metadata.json") or "{}").get("layout") in ("single", "steps")
     except ValueError:
         single = False
     for path, text in sorted(files.items()):

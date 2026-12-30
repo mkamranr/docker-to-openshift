@@ -165,6 +165,8 @@ class _Renderer:
         self.app_secret_keys: set[str] = set()
         self.secret_users: dict[str, int] = {}
         self.code_claims: dict[str, tuple[StoragePlan, str]] = {}  # claim -> (storage, image of first user)
+        # steps layout: (category, tier, comment, object)
+        self.step_docs: list[tuple[str, str | None, str | None, dict[str, Any]]] = []
 
     def warn(self, code: str, service: str | None, message: str) -> None:
         self.warnings.append({"code": code, "service": service, "message": message})
@@ -173,7 +175,21 @@ class _Renderer:
     def single(self) -> bool:
         return self.plan.layout == "single"
 
-    def add(self, path: str, doc: dict[str, Any], *, in_kustomization: bool = True, comment: str | None = None) -> None:
+    @property
+    def steps(self) -> bool:
+        return self.plan.layout == "steps"
+
+    @property
+    def flat(self) -> bool:
+        """Hand-written style (single and steps): inline values, one application Secret, code loader pod."""
+        return self.plan.layout in ("single", "steps")
+
+    def add(self, path: str, doc: dict[str, Any], *, in_kustomization: bool = True, comment: str | None = None,
+            tier: str | None = None) -> None:
+        if self.steps:
+            # Grouped into numbered step files later: (category from the path, service tier, comment, object).
+            self.step_docs.append((path.split("/", 1)[0], tier, comment, doc))
+            return
         if self.single:
             # One applyable file; placeholder Secrets go to their own template file; the Namespace is a step
             # in the header instead (creating it needs more rights than applying into it).
@@ -212,7 +228,7 @@ class _Renderer:
                           f"`{e.name}` cannot be stored in a ConfigMap/Secret key; it is not rendered")
             elif e.target == "secret":
                 secret_keys.append(e.name)
-                if self.single:
+                if self.flat:
                     key = self.secret_key(s.source_service, e.name)
                     self.app_secret_keys.add(key)
                     env.append({"name": e.name, "valueFrom": {"secretKeyRef": {"name": self.app_secret, "key": key}}})
@@ -222,7 +238,7 @@ class _Renderer:
                 entry["reason"] = "unresolved in the source"
                 self.warn("ENV_UNRESOLVED", s.source_service,
                           f"`{e.name}` has no value in the source and is not rendered; set a target override")
-            elif self.single:
+            elif self.flat:
                 # Inline value. `$(NAME)` would be expanded by Kubernetes; `$$(` keeps it literal.
                 env.append({"name": e.name, "value": e.value.replace("$(", "$$(")})
                 entry["target"] = "inline"
@@ -230,7 +246,7 @@ class _Renderer:
                 config[e.name] = e.value
             summary.append(entry)
         self.env_summary[s.source_service] = summary
-        if self.single:
+        if self.flat:
             return [], env
 
         env_from: list[dict[str, Any]] = []
@@ -260,7 +276,7 @@ class _Renderer:
     # ---------------------------------------------------------------- workloads
     def pod_spec(self, s: ServicePlan, restart_policy: str | None) -> tuple[dict[str, Any], list[StoragePlan]]:
         env_from, env = self.environment(s)
-        if self.single and _is_postgres(s) and not any(e["name"] == "PGDATA" for e in env) and any(
+        if self.flat and _is_postgres(s) and not any(e["name"] == "PGDATA" for e in env) and any(
                 st.kind == "pvc" and st.mount_path.rstrip("/") == PG_DATA for st in s.storage):
             # A fresh volume can contain lost+found, which initdb refuses: keep the cluster in a subfolder.
             env.append({"name": "PGDATA", "value": f"{PG_DATA}/pgdata"})
@@ -268,7 +284,7 @@ class _Renderer:
             self.warn("PGDATA_SUBFOLDER", s.source_service, f"PGDATA set to {PG_DATA}/pgdata (lost+found on new "
                       "volumes); copy existing data into that subfolder")
         container: dict[str, Any] = {"name": s.name, "image": s.image}
-        if self.single:
+        if self.flat:
             container["imagePullPolicy"] = "IfNotPresent"
         if s.command is not None:
             container["command"] = list(s.command)
@@ -313,7 +329,7 @@ class _Renderer:
                 volumes.append({"name": vname, "persistentVolumeClaim": {"claimName": st.claim_name,
                                                                          **({"readOnly": True} if st.read_only else {})}})
                 self.claims.setdefault(st.claim_name or vname, st)
-                if self.single and st.source_type == "bind" and st.read_only and st.claim_name:
+                if self.flat and st.source_type == "bind" and st.read_only and st.claim_name:
                     self.code_claims.setdefault(st.claim_name, (st, s.image or ""))
         if mounts:
             container["volumeMounts"] = mounts
@@ -335,7 +351,7 @@ class _Renderer:
             inits = []
             for w in s.wait_for:
                 init: dict[str, Any] = {"name": k8s.dns_label(f"wait-for-{w.host}"), "image": s.image}
-                if self.single:
+                if self.flat:
                     init["imagePullPolicy"] = "IfNotPresent"
                 init["command"] = ["sh", "-c", WAIT_SCRIPT, "wait-for", w.host, str(w.port)]
                 if not anyuid:
@@ -386,7 +402,7 @@ class _Renderer:
         for w in s.wait_for:
             comment.append(f"Init container wait-for-{w.host}: starts the app only once {w.host}:{w.port} accepts "
                            f"connections ({w.evidence}).")
-        self.add(f"workloads/{s.name}-{s.kind.lower()}.yaml", doc, comment="\n".join(comment))
+        self.add(f"workloads/{s.name}-{s.kind.lower()}.yaml", doc, comment="\n".join(comment), tier=s.tier)
 
     def anyuid_account(self, s: ServicePlan) -> str:
         return k8s.dns_label(f"{self.plan.app_name}-{s.name}")
@@ -413,7 +429,7 @@ class _Renderer:
                 headless["ports"] = ports
             self.add(f"networking/{s.name}-headless-service.yaml", {
                 "apiVersion": "v1", "kind": "Service", "metadata": _meta(f"{s.name}-headless", self.plan, labels),
-                "spec": headless})
+                "spec": headless}, tier=s.tier)
         if not ports:
             return
         if s.service_type == "LoadBalancer":
@@ -429,7 +445,7 @@ class _Renderer:
                 comment=f"External access through MetalLB (no Route): fixed IP {ip}"
                         + ("  <- replace with a free IP from a MetalLB IPAddressPool" if not s.load_balancer_ip else "")
                         + ". Ports (external -> container): "
-                        + ", ".join(f"{p.port} -> {p.target_port}" for p in s.ports) + ".")
+                        + ", ".join(f"{p.port} -> {p.target_port}" for p in s.ports) + ".", tier=s.tier)
             if not s.load_balancer_ip:
                 self.warn("LB_IP_PLACEHOLDER", s.source_service,
                           f"Service `{s.name}` needs a MetalLB IP: replace {LB_IP_PLACEHOLDER} before applying")
@@ -437,7 +453,7 @@ class _Renderer:
             self.add(f"networking/{s.name}-service.yaml", {
                 "apiVersion": "v1", "kind": "Service", "metadata": _meta(s.name, self.plan, labels),
                 "spec": {"type": "ClusterIP", "selector": _selector(self.plan, s), "ports": ports}},
-                comment=f"In-cluster name `{s.name}` - the same host name the containers used on Docker.")
+                comment=f"In-cluster name `{s.name}` - the same host name the containers used on Docker.", tier=s.tier)
         if s.route.enabled:
             route: dict[str, Any] = {"to": {"kind": "Service", "name": s.name, "weight": 100},
                                      "port": {"targetPort": s.route.port_name or s.ports[0].name}}
@@ -452,7 +468,145 @@ class _Renderer:
                 self.warn("ROUTE_NO_TLS", s.source_service, f"Route `{s.name}` is plain HTTP")
             self.add(f"networking/{s.name}-route.yaml", {
                 "apiVersion": "route.openshift.io/v1", "kind": "Route", "metadata": _meta(s.name, self.plan, labels),
-                "spec": route})
+                "spec": route}, tier=s.tier)
+
+    # --------------------------------------------------- single and steps layouts
+    def secret_template(self, app_labels: dict[str, str], file: str) -> dict[str, Any]:
+        """The application Secret with placeholder values (never the real ones)."""
+        self.warn("SECRET_PLACEHOLDER", None, f"Secret `{self.app_secret}` ({len(self.app_secret_keys)} key(s)) is a "
+                  f"placeholder template ({file}); create it in the namespace before deploying")
+        return {"apiVersion": "v1", "kind": "Secret",
+                "metadata": _meta(self.app_secret, self.plan, app_labels, {
+                    f"{ANN}/placeholder": "true",
+                    f"{ANN}/provisioning": "replace every placeholder with the real value, apply once; "
+                                           "never commit real values to this file"}),
+                "type": "Opaque", "stringData": {k: PLACEHOLDER for k in sorted(self.app_secret_keys)}}
+
+    def loader_pod(self, app_labels: dict[str, str]) -> dict[str, Any]:
+        """Short-lived pod that mounts every code PVC so `oc rsync` can copy the bind-mounted files onto them."""
+        first_image = next(iter(img for _, img in sorted(self.code_claims.values(), key=lambda x: x[0].claim_name or "")
+                                if img), "")
+        return {"apiVersion": "v1", "kind": "Pod",
+                "metadata": _meta("code-loader", self.plan, {**app_labels, "app.kubernetes.io/name": "code-loader"}),
+                "spec": {"restartPolicy": "Never",
+                         "securityContext": {"runAsNonRoot": True, "seccompProfile": {"type": "RuntimeDefault"}},
+                         "containers": [{"name": "loader", "image": first_image, "imagePullPolicy": "IfNotPresent",
+                                         "command": ["sleep", "infinity"],
+                                         "volumeMounts": [{"name": c, "mountPath": f"/code/{c}"}
+                                                          for c in sorted(self.code_claims)],
+                                         "securityContext": {"allowPrivilegeEscalation": False,
+                                                             "capabilities": {"drop": ["ALL"]}}}],
+                         "volumes": [{"name": c, "persistentVolumeClaim": {"claimName": c}}
+                                     for c in sorted(self.code_claims)]}}
+
+    def code_users(self, included: list[ServicePlan]) -> dict[str, list[str]]:
+        return {c: sorted(s.name for s in included if any(st.claim_name == c for st in s.storage))
+                for c in self.code_claims}
+
+    def image_steps(self, included: list[ServicePlan]) -> list[str]:
+        """podman commands that copy the existing images to where the cluster pulls them (never rebuilt)."""
+        pairs = sorted({(s.source_image, s.image) for s in included if s.image and s.source_image})
+        moved = [(src, dst) for src, dst in pairs if src != dst]
+        lines: list[str] = []
+        if any(dst.startswith(INTERNAL_REGISTRY) for _, dst in moved):
+            lines.append("  REG=$(oc get route default-route -n openshift-image-registry -o jsonpath='{.spec.host}')")
+            lines.append("  podman login -u $(oc whoami) -p $(oc whoami -t) $REG")
+        for src, dst in moved:
+            push = "$REG/" + dst[len(INTERNAL_REGISTRY):] if dst.startswith(INTERNAL_REGISTRY) else dst
+            lines += [f"  podman load -i <{src.rsplit('/', 1)[-1].replace(':', '_')}.tar>   "
+                      f"# or: podman pull {src}  (saved with: docker save {src})",
+                      f"  podman tag {src} {push}", f"  podman push {push}"]
+        same = [dst for src, dst in pairs if src == dst]
+        if same:
+            lines.append("  The cluster pulls these images as they are: " + ", ".join(same))
+        return lines
+
+    def steps_files(self, included: list[ServicePlan], app_labels: dict[str, str]) -> list[str]:
+        """One numbered file per manual step, in deployment order; steps without objects are left out."""
+        plan, ns = self.plan, self.plan.namespace
+
+        def pick(category: str, tier: str | None = "any") -> list[tuple[str | None, dict[str, Any]]]:
+            return [(c, d) for k, t, c, d in self.step_docs if k == category and (tier == "any" or t == tier)]
+
+        db_work, app_work = pick("workloads", "database"), pick("workloads", "app")
+        db_first = bool(db_work)
+        shared_sa = pick("security", None)  # plan-wide ServiceAccount: in the first workload file
+        db_docs = (shared_sa if db_first else []) + pick("security", "database") + db_work
+        app_docs = ([] if db_first else shared_sa) + pick("security", "app") + app_work
+        rollout = lambda docs: [f"  oc rollout status {d['kind'].lower()}/{d['metadata']['name']} -n {ns}"  # noqa: E731
+                                for _, d in docs if d.get("kind") in ("Deployment", "StatefulSet")]
+        anyuid = lambda docs: [f"  oc adm policy add-scc-to-user anyuid -z {d['metadata']['name']} -n {ns}"  # noqa: E731
+                               for _, d in docs if d.get("kind") == "ServiceAccount"
+                               and (d["metadata"].get("annotations") or {}).get(f"{ANN}/scc") == "anyuid"]
+        lbs = [s.name for s in included if s.service_type == "LoadBalancer" and not s.load_balancer_ip and s.ports]
+
+        # (slug, title, objects, extra header lines, applied by the scripts)
+        steps: list[tuple[str, str, list[tuple[str | None, dict[str, Any]]], list[str], bool]] = []
+        images = self.image_steps(included)
+        steps.append(("namespace", "create the namespace and make the images available to the cluster", pick("namespace"),
+                      (["Before you start, copy the existing images (they are never rebuilt):"] + images + [""]
+                       if images else []) + ["Creating a namespace needs cluster rights. Without them: "
+                                             f"oc new-project {ns}   (or ask an administrator) and skip this file."],
+                      False))
+        steps.append(("pvc", "create the persistent volume claims",
+                      pick("storage"), ["Check each size against the data you will copy, plus growth."], True))
+        if self.app_secret_keys:
+            steps.append(("secret", f"create the application Secret `{self.app_secret}` (once)", [], [], False))
+        steps.append(("db", "start the database(s)", db_docs,
+                      (["Once, as cluster admin (the image starts as root):"] + anyuid(db_docs)) if anyuid(db_docs)
+                      else [], True))
+        steps.append(("db-service", "expose the database(s) inside the cluster", pick("networking", "database"),
+                      ["Same host names as on Docker, so the application configuration does not change."], True))
+        if self.code_claims:
+            steps.append(("code-loader", "copy the application code onto its PVC(s), then delete the helper pod",
+                          [], [], False))
+        steps.append(("deployment", "deploy the application", app_docs,
+                      (["Once, as cluster admin (the image starts as root):"] + anyuid(app_docs)) if anyuid(app_docs)
+                      else [], True))
+        steps.append(("app-service", "expose the application", pick("networking", "app"),
+                      [f"Replace {LB_IP_PLACEHOLDER} with a free MetalLB IP first (Service {', '.join(lbs)})."]
+                      if lbs else [], True))
+        steps = [st for st in steps if st[2] or st[0] in ("secret", "code-loader")]
+
+        total, apply = len(steps), []
+        names = [f"{i:02d}-{slug}.yaml" for i, (slug, *_rest) in enumerate(steps, 1)]
+        for i, ((slug, title, docs, extra, scripted), name) in enumerate(zip(steps, names), 1):
+            header = [f"Step {i} of {total}: {title}",
+                      f"{plan.app_name} on OpenShift, namespace {ns}. Generated by the Container Migration Platform; "
+                      "review before applying.", ""]
+            header += extra + ([""] if extra else [])
+            if slug == "secret":
+                secret = self.secret_template(app_labels, name)
+                header += [f"TEMPLATE: copy this file, replace every {PLACEHOLDER} with the real value, then",
+                           f"  oc apply -f <filled-in copy> -n {ns}",
+                           f"or: oc create secret generic {self.app_secret} -n {ns} --from-env-file=<file>",
+                           f"Keys: {', '.join(sorted(self.app_secret_keys))}. Values were not copied from the source "
+                           "host; delete the filled-in copy afterwards."]
+                docs = [(None, secret)]
+            elif slug == "code-loader":
+                users = self.code_users(included)
+                deployed = sorted({u for c in users.values() for u in c})
+                header += [f"  oc apply -f {name} -n {ns}",
+                           f"  oc wait pod/code-loader -n {ns} --for=condition=Ready --timeout=3m"]
+                header += [f"  oc rsync {st.source}/ code-loader:/code/{c}/ -n {ns} --strategy=tar"
+                           "     # where the Docker host path is readable"
+                           for c, (st, _) in sorted(self.code_claims.items())]
+                header += [f"  oc delete pod code-loader -n {ns} --wait", "",
+                           "Already deployed? The PVCs are ReadWriteOnce: scale "
+                           + ", ".join(f"deploy/{u}" for u in deployed) + " to 0 first and back to 1 afterwards.",
+                           "The image only needs a `sleep` binary; use any image from the internal registry otherwise."]
+                docs = [(None, self.loader_pod(app_labels))]
+            else:
+                header.append(f"  oc apply -f {name}" + ("" if slug == "namespace" else f" -n {ns}"))
+                checks = rollout(docs)
+                if checks:
+                    header += ["Wait until it is running before the next step:"] + checks
+            if i < total:
+                header += ["", f"Next: {names[i]}"]
+            self.files[f"openshift/{name}"] = _join([("\n".join(header), None)] + docs)
+            if scripted:
+                apply.append(f"openshift/{name}")
+        return apply
 
     # ------------------------------------------------------------ single layout
     def single_files(self, included: list[ServicePlan], app_labels: dict[str, str]) -> list[str]:
@@ -491,35 +645,14 @@ class _Renderer:
         self.files[f"openshift/{main}"] = _join([("\n".join(header), None)] + docs)
         apply = [f"openshift/{main}"]
         if self.app_secret_keys:
-            doc = {"apiVersion": "v1", "kind": "Secret",
-                   "metadata": _meta(self.app_secret, plan, app_labels, {
-                       f"{ANN}/placeholder": "true",
-                       f"{ANN}/provisioning": "replace every placeholder with the real value, apply once; "
-                                              "never commit real values to this file"}),
-                   "type": "Opaque", "stringData": {k: PLACEHOLDER for k in sorted(self.app_secret_keys)}}
             self.files[f"openshift/{secret_file}"] = _join([(
                 f"Secret {self.app_secret}: TEMPLATE. Replace {PLACEHOLDER} with the real values, then\n"
                 f"  oc apply -f {secret_file}     (once; later changes: oc patch / oc edit)\n"
-                f"Delete the filled-in copy afterwards. Values were not copied from the source host.", doc)])
-            self.warn("SECRET_PLACEHOLDER", None, f"Secret `{self.app_secret}` ({len(self.app_secret_keys)} key(s)) is a "
-                      f"placeholder template ({secret_file}); create it in the namespace before deploying")
+                f"Delete the filled-in copy afterwards. Values were not copied from the source host.",
+                self.secret_template(app_labels, secret_file))])
         if self.code_claims:
-            first_image = next(iter(img for _, img in sorted(self.code_claims.values(), key=lambda x: x[0].claim_name or "")
-                                    if img), "")
-            pod = {"apiVersion": "v1", "kind": "Pod",
-                   "metadata": _meta("code-loader", plan, {**app_labels, "app.kubernetes.io/name": "code-loader"}),
-                   "spec": {"restartPolicy": "Never",
-                            "securityContext": {"runAsNonRoot": True, "seccompProfile": {"type": "RuntimeDefault"}},
-                            "containers": [{"name": "loader", "image": first_image, "imagePullPolicy": "IfNotPresent",
-                                            "command": ["sleep", "infinity"],
-                                            "volumeMounts": [{"name": c, "mountPath": f"/code/{c}"}
-                                                             for c in sorted(self.code_claims)],
-                                            "securityContext": {"allowPrivilegeEscalation": False,
-                                                                "capabilities": {"drop": ["ALL"]}}}],
-                            "volumes": [{"name": c, "persistentVolumeClaim": {"claimName": c}}
-                                        for c in sorted(self.code_claims)]}}
-            users = {c: sorted(s.name for s in included if any(st.claim_name == c for st in s.storage))
-                     for c in self.code_claims}
+            pod = self.loader_pod(app_labels)
+            users = self.code_users(included)
             lines = ["Short-lived helper pod: copies the bind-mounted files from the Docker host onto their PVC(s).",
                      "The PVCs are ReadWriteOnce, so scale the users down first:"]
             for c in sorted(self.code_claims):
@@ -560,12 +693,12 @@ class _Renderer:
                     "apiVersion": "v1", "kind": "ServiceAccount",
                     "metadata": _meta(sa, plan, app_labels, {f"{ANN}/scc": "anyuid"})},
                     comment=f"Service account of `{s.name}`. Once, as cluster admin:\n"
-                            f"  oc adm policy add-scc-to-user anyuid -z {sa} -n {plan.namespace}")
+                            f"  oc adm policy add-scc-to-user anyuid -z {sa} -n {plan.namespace}", tier=s.tier)
         for s in included:
             self.workload(s)
             self.networking(s)
         for claim, st in sorted(self.claims.items()):
-            note = (f"Size {st.size}: check it against the data you will copy, plus growth." if self.single
+            note = (f"Size {st.size}: check it against the data you will copy, plus growth." if self.flat
                     else f"Size {st.size} is a placeholder: set it from the source volume's usage plus growth.")
             if st.source:
                 note = f"From {'bind mount' if st.source_type == 'bind' else 'volume'} `{st.source}`. " + note
@@ -573,7 +706,9 @@ class _Renderer:
                 "apiVersion": "v1", "kind": "PersistentVolumeClaim",
                 "metadata": _meta(claim, plan, app_labels), "spec": self.pvc_spec(st)}, comment=note)
         apply_files: list[str]
-        if self.single:
+        if self.steps:
+            apply_files = self.steps_files(included, app_labels)
+        elif self.single:
             apply_files = self.single_files(included, app_labels)
         else:
             self.files["openshift/kustomization.yaml"] = _yaml({

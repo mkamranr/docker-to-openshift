@@ -50,7 +50,7 @@ no internet access, so it fits air-gapped networks where SaaS tools are not an o
 | 🧩 **Understands Compose** | Merges multi-file Compose projects with interpolation, profiles and overrides, and resolves each service's environment with full provenance: where every value came from. |
 | 🛡️ **Protects secrets** | Classifies sensitive values, masks them everywhere in the UI, encrypts them at rest and emits per-key `secretKeyRef` placeholders. Plaintext never reaches manifests, logs or reports. |
 | ✅ **Checks compatibility** | Deterministic rules flag what will break on OpenShift (root users, privileged mode, host paths, missing health checks or resources) with the exact source file. |
-| ⚙️ **Generates OpenShift YAML** | Deployments/StatefulSets, Services, Routes or MetalLB LoadBalancers, PVCs, ConfigMaps and Secret templates, wait-for init containers from `depends_on`, and liveness/readiness probes from Docker health checks. **Images are reused, never rebuilt.** |
+| ⚙️ **Generates OpenShift YAML** | Deployments/StatefulSets, Services, Routes or MetalLB LoadBalancers, PVCs, ConfigMaps and Secret templates, wait-for init containers from `depends_on`, and liveness/readiness probes from Docker health checks. By default the YAML comes as numbered files, one per deployment step (`01-namespace`, `02-pvc`, `03-secret`, `04-db`, `05-db-service`, `06-code-loader`, `07-deployment`, `08-app-service`); steps that don't apply are left out. Each file's header has the exact `oc` commands. **Images are reused, never rebuilt.** |
 | 🔒 **Validates and approves** | Offline schema and `restricted-v2` security validation, four-eyes approval bound to the manifest digest, and an exportable migration package. |
 | 👥 **Fits the enterprise** | Active Directory sign-in (no service account needed), six roles, a full audit log, and optional AI explanations through a self-hosted LLM (vLLM, Ollama or any OpenAI-compatible endpoint). |
 
@@ -113,8 +113,8 @@ Edit `deployment/.env`:
 CMP_POSTGRES_PASSWORD=<a strong password>
 CMP_MASTER_KEY=<output of: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())">
 CMP_BOOTSTRAP_ADMIN_PASSWORD=<initial admin password>
-CMP_BACKEND_IMAGE=ghcr.io/mkamranr/docker-to-openshift-backend:1.2.1
-CMP_FRONTEND_IMAGE=ghcr.io/mkamranr/docker-to-openshift-frontend:1.2.1
+CMP_BACKEND_IMAGE=ghcr.io/mkamranr/docker-to-openshift-backend:1.3.0
+CMP_FRONTEND_IMAGE=ghcr.io/mkamranr/docker-to-openshift-frontend:1.3.0
 ```
 
 Then start it:
@@ -141,26 +141,26 @@ flowchart LR
 **1. Create the source kit** (any machine with bash):
 
 ```bash
-deployment/make-source-kit.sh 1.2.1
-# -> dist/cmp-source-1.2.1.tar.gz, .sha256 and BUILD-1.2.1.md
+deployment/make-source-kit.sh 1.3.0
+# -> dist/cmp-source-1.3.0.tar.gz, .sha256 and BUILD-1.3.0.md
 ```
 
 **2. Build the images** on a Linux x86_64 server with Docker 20.10+ and access to Docker Hub, PyPI
 and npm (or internal mirrors; see [`BUILD.md`](deployment/airgap/build/BUILD.md)):
 
 ```bash
-sha256sum -c cmp-source-1.2.1.tar.gz.sha256
-tar -xzf cmp-source-1.2.1.tar.gz && cd cmp-source-1.2.1
+sha256sum -c cmp-source-1.3.0.tar.gz.sha256
+tar -xzf cmp-source-1.3.0.tar.gz && cd cmp-source-1.3.0
 ./build-airgap.sh
-# -> dist/cmp-airgap-1.2.1.tar.gz (+ .sha256): backend, web UI and PostgreSQL images
+# -> dist/cmp-airgap-1.3.0.tar.gz (+ .sha256): backend, web UI and PostgreSQL images
 ```
 
 **3. Install on the air-gapped server** (Linux x86_64 with Docker Engine and the Compose plugin).
 Copy both files over, then:
 
 ```bash
-sha256sum -c cmp-airgap-1.2.1.tar.gz.sha256
-tar -xzf cmp-airgap-1.2.1.tar.gz && cd cmp-airgap-1.2.1
+sha256sum -c cmp-airgap-1.3.0.tar.gz.sha256
+tar -xzf cmp-airgap-1.3.0.tar.gz && cd cmp-airgap-1.3.0
 ./install.sh        # verifies files, generates .env secrets, docker load, starts, waits until healthy
 ./smoke-test.sh     # optional end-to-end check
 ```
