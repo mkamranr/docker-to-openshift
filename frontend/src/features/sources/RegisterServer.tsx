@@ -4,7 +4,7 @@
  * and is cleared after submission.
  */
 import { ChangeEvent, FormEvent, ReactNode, useRef, useState } from "react";
-import { Badge, Button, cx, ErrorBanner, Field, Icon, inputCls, Modal, useAction } from "../../components/ui";
+import { Badge, Button, copyText, cx, ErrorBanner, Field, Icon, inputCls, Modal, useAction } from "../../components/ui";
 import { api } from "../../services/api";
 import type { SourceServer } from "../../services/types";
 
@@ -35,19 +35,38 @@ export function detectKey(text: string): KeyCheck | null {
 }
 
 export function Code({ children }: { children: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = () => {
-    void navigator.clipboard?.writeText(children).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); });
+  const [status, setStatus] = useState<"idle" | "copied" | "manual">("idle");
+  const pre = useRef<HTMLPreElement>(null);
+  const copy = async () => {
+    if (await copyText(children)) {
+      setStatus("copied");
+      setTimeout(() => setStatus("idle"), 1500);
+      return;
+    }
+    // The browser refused clipboard access: select the command so Ctrl+C copies it.
+    const sel = window.getSelection();
+    if (pre.current && sel) {
+      const range = document.createRange();
+      range.selectNodeContents(pre.current);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+    setStatus("manual");
   };
   return (
     <div className="group relative my-2">
-      <pre className="overflow-x-auto whitespace-pre rounded-md bg-slate-900 px-3 py-2.5 pr-10 font-mono text-[12px] leading-5 text-slate-100">
+      <pre ref={pre} className="overflow-x-auto whitespace-pre rounded-md bg-slate-900 px-3 py-2.5 pr-10 font-mono text-[12px] leading-5 text-slate-100">
         {children}
       </pre>
-      <button type="button" onClick={copy} aria-label="Copy command"
-        className="absolute right-1.5 top-1.5 rounded p-1 text-slate-400 opacity-0 transition hover:bg-white/10 hover:text-white group-hover:opacity-100 focus:opacity-100">
-        <Icon name={copied ? "check" : "copy"} className="h-3.5 w-3.5" />
+      <button type="button" onClick={() => void copy()} aria-label="Copy command" title="Copy"
+        className={cx("absolute right-1.5 top-1.5 rounded p-1 transition hover:bg-white/10 hover:text-white group-hover:opacity-100 focus:opacity-100",
+          status === "copied" ? "text-emerald-400 opacity-100" : "text-slate-400 opacity-60")}>
+        <Icon name={status === "copied" ? "check" : "copy"} className="h-3.5 w-3.5" />
       </button>
+      <span role="status" className="sr-only">{status === "copied" ? "Copied" : ""}</span>
+      {status === "manual" && (
+        <p className="mt-1 text-xs text-amber-700">Selected. Press Ctrl+C (⌘C on a Mac) to copy.</p>
+      )}
     </div>
   );
 }

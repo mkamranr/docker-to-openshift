@@ -1,9 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
-import { Badge, Button, cx, ErrorBanner, Notice, Spinner, useAction, useLoad } from "../../components/ui";
+import { Badge, Button, copyText, cx, ErrorBanner, Notice, Spinner, useAction, useLoad } from "../../components/ui";
 import { api } from "../../services/api";
 import type { ManifestDiffFile, ManifestSet, ManifestSetSummary, Migration } from "../../services/types";
 
 const GENERATABLE = ["PLAN_READY", "MANIFESTS_GENERATED", "VALIDATED", "AWAITING_APPROVAL"];
+
+function CopyButton({ text }: { text: string }) {
+  const [label, setLabel] = useState("Copy");
+  const copy = async () => {
+    setLabel(await copyText(text) ? "Copied" : "Copy failed: use Download");
+    setTimeout(() => setLabel("Copy"), 2000);
+  };
+  return <Button variant="ghost" onClick={() => void copy()}>{label}</Button>;
+}
 
 function download(name: string, content: string) {
   const url = URL.createObjectURL(new Blob([content], { type: "text/plain;charset=utf-8" }));
@@ -156,7 +165,7 @@ function VersionView({ migrationId, version, previous }: { migrationId: string; 
             <div className="mb-1 flex items-center gap-2 text-xs">
               <code className="font-semibold">{path}</code>
               <Button variant="ghost" onClick={() => download(path.split("/").pop()!, ms.files[path])}>Download</Button>
-              <Button variant="ghost" onClick={() => void navigator.clipboard?.writeText(ms.files[path])}>Copy</Button>
+              <CopyButton text={ms.files[path]} />
             </div>
             <pre data-testid="manifest-content" className="max-h-[32rem] overflow-auto rounded bg-slate-900 p-3 text-xs leading-5 text-slate-100">
               {ms.files[path]}
