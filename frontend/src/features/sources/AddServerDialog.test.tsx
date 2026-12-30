@@ -90,6 +90,48 @@ describe("Add a Docker server with one command", () => {
     expect(calls.find((c) => c.url.endsWith("/code"))!.body).toEqual({ code: "eyJob3N0X2tleXMiOltdfQ==", host: "10.0.0.9" });
   });
 
+  it("copies the command on a plain-HTTP page, where navigator.clipboard does not exist", async () => {
+    stubApi(() => ({}));
+    vi.stubGlobal("isSecureContext", false);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: undefined });
+    let copied = "";
+    const exec = vi.fn(() => { copied = (document.activeElement as HTMLTextAreaElement).value; return true; });
+    document.execCommand = exec;
+    render(<AddServerDialog onClose={() => undefined} onSaved={() => undefined} onAdvanced={() => undefined} />);
+    fillAndSubmit();
+    await screen.findByText(ENROLLMENT.commands.curl);
+    fireEvent.click(screen.getByRole("button", { name: "Copy command" }));
+    await waitFor(() => expect(exec).toHaveBeenCalledWith("copy"));
+    expect(copied).toBe(ENROLLMENT.commands.curl);
+    expect(await screen.findByRole("status")).toHaveTextContent("Copied");
+    expect(document.querySelector("textarea[readonly]")).toBeNull();  // the helper textarea is removed again
+  });
+
+  it("uses the Clipboard API on a secure page", async () => {
+    stubApi(() => ({}));
+    const writeText = vi.fn(async () => undefined);
+    vi.stubGlobal("isSecureContext", true);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    render(<AddServerDialog onClose={() => undefined} onSaved={() => undefined} onAdvanced={() => undefined} />);
+    fillAndSubmit();
+    await screen.findByText(ENROLLMENT.commands.curl);
+    fireEvent.click(screen.getByRole("button", { name: "Copy command" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(ENROLLMENT.commands.curl));
+  });
+
+  it("selects the command and asks for Ctrl+C when the browser refuses to copy", async () => {
+    stubApi(() => ({}));
+    vi.stubGlobal("isSecureContext", false);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: undefined });
+    document.execCommand = vi.fn(() => false);
+    render(<AddServerDialog onClose={() => undefined} onSaved={() => undefined} onAdvanced={() => undefined} />);
+    fillAndSubmit();
+    await screen.findByText(ENROLLMENT.commands.curl);
+    fireEvent.click(screen.getByRole("button", { name: "Copy command" }));
+    expect(await screen.findByText(/Press Ctrl\+C/)).toBeInTheDocument();
+    expect(window.getSelection()?.toString()).toBe(ENROLLMENT.commands.curl);
+  });
+
   it("offers the own-key form as an advanced option", () => {
     const onAdvanced = vi.fn();
     render(<AddServerDialog onClose={() => undefined} onSaved={() => undefined} onAdvanced={onAdvanced} />);

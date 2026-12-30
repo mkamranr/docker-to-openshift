@@ -224,6 +224,43 @@ export const inputCls = "w-full rounded-md border-0 bg-white px-2.5 py-1.5 text-
 /** inputCls with a fixed width (appending "w-36" to inputCls loses to its w-full in the generated CSS). */
 export const inputSized = (width: string) => inputCls.replace("w-full", width);
 
+/**
+ * Copy text to the clipboard. `navigator.clipboard` exists only on secure pages (HTTPS or localhost); the platform
+ * is often opened over plain HTTP on an IP address, so fall back to a hidden textarea and `execCommand("copy")`.
+ * Resolves to false when the browser refuses both, so the caller can ask the user to press Ctrl+C.
+ */
+export async function copyText(text: string): Promise<boolean> {
+  if (window.isSecureContext && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch { /* fall through to the legacy path */ }
+  }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.position = "fixed";
+  ta.style.top = "0";
+  ta.style.left = "0";
+  ta.style.opacity = "0";
+  // Inside a modal dialog, focus is trapped in the dialog: append the textarea there or it cannot be selected.
+  const host = (document.activeElement?.closest("dialog, [role=dialog]") as HTMLElement | null) ?? document.body;
+  host.appendChild(ta);
+  const previous = document.activeElement as HTMLElement | null;
+  ta.focus();
+  ta.select();
+  ta.setSelectionRange(0, text.length);
+  let ok = false;
+  try {
+    ok = document.execCommand("copy");
+  } catch {
+    ok = false;
+  }
+  host.removeChild(ta);
+  previous?.focus?.();
+  return ok;
+}
+
 // --------------------------------------------------------------------------------- tables
 export function Table({ head, children, empty }: { head: ReactNode[]; children: ReactNode; empty?: string }) {
   const hasRows = Array.isArray(children) ? children.length > 0 : !!children;
